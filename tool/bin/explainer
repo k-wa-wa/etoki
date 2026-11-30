@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# explainer コマンドの入口。依存が無ければ入れてから動かす。
+set -euo pipefail
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+if [ ! -x "$here/node_modules/.bin/tsx" ]; then
+  echo "依存を入れる: npm ci ($here)" >&2
+  (cd "$here" && npm ci --no-fund --no-audit >&2)
+fi
+exec "$here/node_modules/.bin/tsx" "$here/src/cli.ts" "$@"

@@ -1,0 +1,721 @@
+/* レビュー画面。docs/ui-design.md のトークンに従う (ダーク専用) */
+:root {
+  --bg: #191816;
+  --fg: #e8e4dc;
+  --card: #211f1c;
+  --line: #2f2d29;
+  --muted: #98928a;
+  --accent: #60a5fa;
+  --warn: #e0a08a;
+  --success: #10b981;
+  --blocked: #f59e0b;
+  --accent-subtle: rgba(96, 165, 250, 0.08);
+  --accent-emphasis: rgba(96, 165, 250, 0.16);
+  --accent-border: rgba(96, 165, 250, 0.25);
+  --warn-subtle: rgba(224, 160, 138, 0.08);
+  --warn-emphasis: rgba(224, 160, 138, 0.16);
+  --warn-border: rgba(224, 160, 138, 0.25);
+  --muted-subtle: rgba(152, 146, 138, 0.08);
+  --muted-emphasis: rgba(152, 146, 138, 0.16);
+  --muted-border: rgba(152, 146, 138, 0.25);
+  --success-subtle: rgba(16, 185, 129, 0.08);
+  --success-emphasis: rgba(16, 185, 129, 0.16);
+  --success-border: rgba(16, 185, 129, 0.25);
+  --blocked-subtle: rgba(245, 158, 11, 0.08);
+  --blocked-emphasis: rgba(245, 158, 11, 0.16);
+  --blocked-border: rgba(245, 158, 11, 0.25);
+  --font-sans: "IBM Plex Sans", "IBM Plex Sans JP", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* 標準のトークンに、日本語の控え (IBM Plex Sans JP) を足している */
+  --font-mono: "IBM Plex Mono", "IBM Plex Sans JP", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-snappy: ease-out;
+  --duration-press: 0.08s;
+  --duration-release: 0.35s;
+  --scale-button-active: 0.94;
+  --scale-icon-active: 0.88;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+:focus:not(:focus-visible) {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+.mono {
+  font-family: var(--font-mono);
+}
+.meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.empty {
+  padding: 24px;
+  color: var(--muted);
+}
+.empty.small {
+  padding: 12px 0;
+  font-size: 12px;
+}
+
+button,
+.btn,
+.tab,
+.beat,
+.scene-head {
+  user-select: none;
+  touch-action: manipulation;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform var(--duration-release) var(--ease-spring), background var(--duration-press) var(--ease-snappy);
+}
+button:active {
+  transform: scale(var(--scale-button-active));
+  transition-duration: var(--duration-press);
+}
+
+/* ヘッダー */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 10;
+}
+.title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.title .name {
+  font-size: 15px;
+  font-weight: 700;
+}
+.title .meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  background: var(--card);
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+}
+.tab {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+.tab.on {
+  background: var(--accent-emphasis);
+  color: var(--fg);
+}
+.badges {
+  display: flex;
+  gap: 8px;
+}
+.badge {
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--muted-subtle);
+  border: 1px solid var(--muted-border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.badge.warn {
+  background: var(--warn-subtle);
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+.badge.accent {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.banner {
+  margin: 12px 20px 0;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.banner.warn {
+  background: var(--warn-subtle);
+  border: 1px solid var(--warn-border);
+  color: var(--warn);
+}
+
+/* 本体 */
+.main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12px var(--side-w, 400px);
+  gap: 4px;
+  padding: 20px;
+  align-items: start;
+}
+/* 左右の境目。ドラッグで右の幅を変える */
+.splitter {
+  align-self: stretch;
+  cursor: col-resize;
+  touch-action: none;
+  position: relative;
+}
+.splitter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  border-radius: var(--radius-full);
+  background: var(--line);
+}
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+body.resizing .splitter::after {
+  background: var(--accent);
+}
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 76px;
+  height: calc(100vh - 96px);
+  min-height: 0;
+}
+
+.player-wrap {
+  position: relative;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+/* 動画の上の範囲選択。選んでいる間だけ、操作バーを含む動画の全面で受ける */
+.selector-area {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.selector {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+  /* 選んでいる最中だと分かるように薄く色を敷く */
+  background: var(--blocked-subtle);
+  outline: 2px dashed var(--blocked-border);
+  outline-offset: -2px;
+}
+.region {
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--radius-sm);
+}
+.region.current {
+  border: 2px dashed var(--blocked);
+  background: var(--blocked-subtle);
+}
+.region.existing {
+  border: 2px solid var(--accent-border);
+  background: var(--accent-subtle);
+}
+.region-num,
+.pin {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--bg);
+}
+.region-num {
+  left: -12px;
+  top: -12px;
+}
+.pin {
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.btn {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+.btn.small {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.btn.on,
+.btn.has {
+  border-color: var(--accent-border);
+  background: var(--accent-emphasis);
+  color: var(--accent);
+}
+.btn.primary {
+  background: var(--accent-emphasis);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  font-weight: 700;
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.link {
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  padding: 0 4px;
+}
+select,
+textarea,
+input {
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 8px;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.now {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.now .meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-family: var(--font-mono);
+}
+.now .say {
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* シーンの並び */
+.strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+}
+.scene {
+  transition: transform var(--duration-release) var(--ease-spring);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.scene.on {
+  border-color: var(--accent-border);
+}
+/* 見出しもビートの帯も、押したらカード全体を沈める (中の要素だけは縮めない) */
+.scene-head:active,
+.beat:active {
+  transform: none;
+}
+.scene:has(.scene-head:active, .beat:active) {
+  transform: scale(0.98);
+  transition-duration: var(--duration-press);
+}
+.scene-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border: none;
+  background: none;
+  color: var(--fg);
+  padding: 0;
+  font-size: 12px;
+  text-align: left;
+}
+.scene-head .kind {
+  color: var(--muted);
+  font-size: 11px;
+}
+.scene-head .id {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.beats {
+  display: flex;
+  gap: 4px;
+}
+.beat {
+  height: 12px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--muted-emphasis);
+  padding: 0;
+  min-width: 8px;
+}
+.beat.noaudio {
+  background: var(--warn-emphasis);
+}
+.beat.on {
+  background: var(--accent);
+}
+
+.findings {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+}
+.findings.ok {
+  color: var(--success);
+}
+.findings summary {
+  cursor: pointer;
+}
+.finding {
+  padding: 4px 0;
+  font-size: 12px;
+}
+.finding.error {
+  color: var(--warn);
+}
+.finding.warn {
+  color: var(--blocked);
+}
+
+/* 構成案 */
+.outline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.block {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+}
+.block .md {
+  flex: 1;
+  line-height: 1.7;
+  min-width: 0;
+}
+.block .md :first-child {
+  margin-top: 0;
+}
+.block .md :last-child {
+  margin-bottom: 0;
+}
+.block .md code {
+  font-family: var(--font-mono);
+  background: var(--muted-subtle);
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+}
+.block .btn {
+  opacity: 0.6;
+}
+.block.on {
+  background: var(--accent-subtle);
+}
+.block .btn.has {
+  opacity: 1;
+}
+
+/* コメント */
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--card);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  flex-shrink: 0;
+}
+.composer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.composer-top > * {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.selector-guide {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 16px;
+  border-radius: var(--radius-md);
+  background: var(--card);
+  border: 1px solid var(--blocked-border);
+  color: var(--blocked);
+  font-size: 13px;
+  pointer-events: none;
+}
+.region-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.chip-close {
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+}
+.chip-close:active {
+  transform: scale(var(--scale-icon-active));
+}
+.region-chip.picking {
+  border-color: var(--blocked-border);
+  background: var(--blocked-subtle);
+  color: var(--blocked);
+}
+.composer-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.composer-actions .status {
+  flex: 1;
+  min-width: 0;
+}
+.composer-actions .busy {
+  color: var(--accent);
+}
+.composer textarea {
+  resize: vertical;
+  line-height: 1.6;
+}
+.comments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+.comments-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+.comments-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+.seg {
+  display: flex;
+  gap: 4px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 4px;
+  border-radius: var(--radius-md);
+}
+.seg button {
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+}
+.seg button.on {
+  background: var(--accent-emphasis);
+  color: var(--fg);
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.card.resolved {
+  opacity: 0.55;
+}
+.card-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.card-target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: none;
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-size: 11px;
+  text-align: left;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+}
+.msg {
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.msg.reply {
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+.who {
+  font-size: 11px;
+  color: var(--muted);
+  margin-right: 8px;
+}
+.who.agent {
+  color: var(--success);
+}
+.card-actions {
+  display: flex;
+  gap: 8px;
+}
+.card-actions input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (hover: hover) {
+  .splitter:hover::after {
+    background: var(--accent-border);
+  }
+  .chip-close:hover {
+    background: var(--blocked-emphasis);
+  }
+  .tab:hover,
+  .btn:hover,
+  .seg button:hover {
+    background: var(--muted-emphasis);
+  }
+  .block:hover {
+    background: var(--muted-subtle);
+  }
+  .block:hover .btn {
+    opacity: 1;
+  }
+  .beat:hover {
+    background: var(--accent-border);
+  }
+}
+
+@media (max-width: 900px) {
+  .main {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+    gap: 20px;
+  }
+  .splitter {
+    display: none;
+  }
+  .side {
+    position: static;
+    height: auto;
+  }
+  .comments-scroll {
+    overflow: visible;
+  }
+  .composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+  }
+  .bar {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+}
+@media (max-width: 768px) {
+  select,
+  textarea,
+  input {
+    font-size: 16px;
+  }
+}

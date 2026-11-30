@@ -1,0 +1,98 @@
+# テーマ比較用の見本。DNS の名前解決を 1 分半ほどで説明する
+title: DNS の名前解決
+theme: whiteboard
+voice:
+  speed: 1.5
+subtitles: true
+# 一枚絵の役割。書いた順にテーマの色が割り当たる
+roles:
+  client: { label: 利用者の端末 }
+  resolver: { label: 聞いて回る側 }
+  authority: { label: 答える側 }
+scenes:
+  - id: title
+    type: title
+    title: DNS の名前解決
+    subtitle: example.com が IP アドレスになるまで
+    say: ブラウザに example.com と打ってから、つなぎ先の IP アドレスが分かるまでを追いかけます。
+
+  - id: hook
+    type: statement
+    text: コンピュータは **名前** ではなく **番号** で相手を探す
+    note: 名前と番号の対応表を、世界中で分担して持っているのが DNS
+    say: コンピュータどうしは、名前ではなく IP アドレスという番号で相手を探します。名前を番号に引き直す仕組みが {DNS|ディーエヌエス} です。
+
+  - id: roles
+    type: bullets
+    heading: 登場するサーバー
+    items:
+      - text: "**フルリゾルバ** — 代わりに聞いて回る係"
+        sub: プロバイダや 8.8.8.8 など
+        say: まず、利用者の代わりに聞いて回るフルリゾルバ。
+      - text: "**ルートサーバー** — いちばん上の案内係"
+        say: 次に、すべての名前の出発点になるルートサーバー。
+      - text: "**TLD サーバー** — .com などの担当"
+        say: ドットコムのような、末尾ごとの担当サーバー。
+      - text: "**権威サーバー** — 答えそのものを持つ"
+        say: そして、example.com の答えそのものを持つ権威サーバーです。
+
+  - id: flow
+    type: custom
+    file: scenes/flow.tsx
+    heading: 問い合わせの流れ
+    steps:
+      - say: では、ブラウザが example.com の IP アドレスを知るまでを、問い合わせの動きで追ってみます。
+      - say: まず、問い合わせ「example.com は?」が、ブラウザからフルリゾルバへ届きます。
+      - say: フルリゾルバは答えを持っていないので、問い合わせはそのままルートサーバーへ届きます。
+      - say: すると、ルートサーバーで問い合わせが「.com は TLD サーバーへ」という案内に変わり、フルリゾルバへ戻ってきます。
+      - say: そこで、次の問い合わせは、案内どおり TLD サーバーへ届きます。
+      - say: TLD サーバーでも、問い合わせは「権威サーバーへ」という案内に変わって戻ってきます。
+      - say: そして、最後の問い合わせが権威サーバーへ届きます。
+      - say: 権威サーバーでは、問い合わせがついに答え「93.184.215.14」に変わり、フルリゾルバへ戻ってきます。
+      - say: 答えが戻ると、まず写しがフルリゾルバのキャッシュに保存されます。
+      - say: それから、答えがフルリゾルバからブラウザへ届き、ようやく接続先が決まります。
+      - say: こうしてキャッシュに残った答えは、TTL の間、次の問い合わせにそのまま使われます。
+
+  - id: ttl
+    type: compare
+    heading: キャッシュの長さ (TTL) の決め方
+    left:
+      title: 長い TTL
+      items: [問い合わせが減って速い, 変更が行き渡るのが遅い]
+    right:
+      title: 短い TTL
+      items: [変更がすぐ行き渡る, 問い合わせが増える]
+    steps:
+      - say: ところで、キャッシュに覚えておく長さは、TTL として権威サーバー側が決めます。長くすると、問い合わせが減って速くなりますが、
+        show: left
+      - say: 短くすると、IP アドレスを変えたときにすぐ行き渡ります。引っ越しの前だけ短くする、という使い分けがよくあります。
+        show: right
+
+  - id: dig
+    type: code
+    heading: 自分で確かめる
+    lang: shell
+    code: |
+      $ dig +trace example.com
+      .            518400  IN  NS  a.root-servers.net.
+      com.         172800  IN  NS  a.gtld-servers.net.
+      example.com. 86400   IN  NS  a.iana-servers.net.
+      example.com. 3600    IN  A   93.184.215.14
+    steps:
+      - say: 実際の流れは、手元でも確かめられます。dig コマンドに trace を付けると、いまの流れを順にたどれます。
+        lines: "1"
+      - say: ルート、ドットコム、権威サーバーの順に、担当が案内されていくのが見えます。
+        lines: "2-4"
+      - say: 最後の行が答えです。三六〇〇は、一時間覚えてよいという TTL です。
+        lines: "5"
+
+  - id: summary
+    type: bullets
+    heading: まとめ
+    items:
+      - text: 名前を番号に引き直すのが DNS
+        say: まとめると、DNS は、名前を IP アドレスに引き直す仕組みです。
+      - text: "サーバーを **ルート → TLD → 権威** の順に聞く"
+        say: フルリゾルバが、ルートサーバー、TLD サーバー、権威サーバーの順に聞いて回ります。
+      - text: 答えは TTL の間 **キャッシュ** される
+        say: 答えは TTL の間キャッシュされ、二回目からは速く返ります。

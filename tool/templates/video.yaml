@@ -1,0 +1,12 @@
+# 書き方はスキルの SKILL.md と reference.md を見る
+title: "{{title}}"
+theme: whiteboard
+voice:
+  speed: 1.5
+subtitles: true
+scenes:
+  - id: title
+    type: title
+    title: "{{title}}"
+    subtitle: ここに副題
+    say: ここにナレーションを書く。

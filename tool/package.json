@@ -1,0 +1,32 @@
+{
+  "name": "explainer-video",
+  "private": true,
+  "type": "module",
+  "description": "IT 解説動画を YAML から作り、Web でレビューして mp4 に書き出す道具",
+  "bin": { "explainer": "bin/explainer" },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.542",
+    "@remotion/google-fonts": "4.0.542",
+    "@remotion/paths": "4.0.542",
+    "@remotion/player": "4.0.542",
+    "@remotion/renderer": "4.0.542",
+    "esbuild": "0.25.12",
+    "marked": "16.4.1",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.542",
+    "roughjs": "4.6.6",
+    "tsx": "4.20.6",
+    "yaml": "2.8.1",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "24.9.1",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}

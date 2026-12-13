@@ -1,4 +1,4 @@
-/* レビュー画面。docs/ui-design.md のトークンに従う (ダーク専用) */
+/* レビュー画面。nuage-workspace/docs/ui/nuage-design.md のトークンに従う (ダーク専用) */
 :root {
   --bg: #191816;
   --fg: #e8e4dc;

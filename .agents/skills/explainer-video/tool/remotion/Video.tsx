@@ -1,27 +1,26 @@
 // 動画全体。シーンを並べ、音声と字幕を重ねる。レビュー画面のプレビューと書き出しで同じものを使う。
 import React, { useMemo } from "react";
-import { AbsoluteFill, Html5Audio, Sequence, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Html5Audio, Sequence, useCurrentFrame } from "remotion";
 import type { ThemeName, Video } from "../src/schema";
+import type { ImageMeta } from "../src/images";
 import { captionCues, hasHeadBeat, type Timeline } from "../src/timeline";
 import { themes } from "./themes";
 import { loadFonts } from "./fonts";
-import { BeatContext, bottomFor, displayText, ramp, type BeatState } from "./lib";
+import { BeatContext, assetSrc, bottomFor, displayText, ramp, type Assets, type BeatState } from "./lib";
 import { SceneBody } from "./scenes";
 
-export type Assets = { mode: "static" } | { mode: "url"; base: string };
+export type { Assets };
 
 export type ExplainerProps = {
   video: Video;
   timeline: Timeline;
+  imageInfo?: Record<string, Pick<ImageMeta, "w" | "h">>;
   assets: Assets;
   theme?: ThemeName; // video.theme を上書きする (テーマの見比べ用)
   [key: string]: unknown;
 };
 
-const audioSrc = (assets: Assets, file: string) =>
-  assets.mode === "static" ? staticFile(file.replace(/^audio\//, "")) : `${assets.base}${file}`;
-
-export const ExplainerVideo: React.FC<ExplainerProps> = ({ video, timeline, assets, theme: override }) => {
+export const ExplainerVideo: React.FC<ExplainerProps> = ({ video, timeline, imageInfo, assets, theme: override }) => {
   const theme = themes[override ?? video.theme];
   useMemo(() => loadFonts(theme.fonts, JSON.stringify(video)), [theme, video]);
   const sectionNumbers = useMemo(() => {
@@ -41,7 +40,14 @@ export const ExplainerVideo: React.FC<ExplainerProps> = ({ video, timeline, asse
               <SceneBody
                 scene={scene}
                 headBeat={hasHeadBeat(scene)}
-                ctx={{ theme, number: scene.type === "section" ? sectionNumbers[i] : i + 1, subtitles: video.subtitles, video }}
+                ctx={{
+                  theme,
+                  number: scene.type === "section" ? sectionNumbers[i] : i + 1,
+                  subtitles: video.subtitles,
+                  video,
+                  assets,
+                  imageInfo,
+                }}
               />
             </SceneFrame>
             {scene.type !== "title" && <theme.Chrome video={video} sceneIndex={i} sceneCount={video.scenes.length} sceneId={scene.id} />}
@@ -52,7 +58,7 @@ export const ExplainerVideo: React.FC<ExplainerProps> = ({ video, timeline, asse
         .filter((b) => b.audio)
         .map((b) => (
           <Sequence key={b.key} from={b.audioFrom} durationInFrames={Math.ceil(b.audio!.duration * timeline.fps) + 2} name={`voice ${b.key}`}>
-            <Html5Audio src={audioSrc(assets, b.audio!.file)} />
+            <Html5Audio src={assetSrc(assets, b.audio!.file)} />
           </Sequence>
         ))}
       {video.subtitles && <Captions timeline={timeline} theme={theme} />}

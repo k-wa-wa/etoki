@@ -251,16 +251,29 @@ export const blueprint: Theme = {
       </AbsoluteFill>
     );
   },
-  Statement: ({ text, note }) => (
-    <AbsoluteFill style={{ justifyContent: "center", padding: "0 240px", color: C.ink }}>
-      <div style={{ borderLeft: `2px solid ${C.accent}`, borderRight: `2px solid ${C.accent}`, padding: "30px 60px", position: "relative" }}>
-        <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: 78, lineHeight: 1.45 }}>
-          <Rich text={text} strong={strong} code={code} />
+  Statement: ({ text, note, compact, children }) =>
+    compact ? (
+      <AbsoluteFill style={{ justifyContent: "center", padding: "120px 150px 190px", gap: 24, color: C.ink }}>
+        <div>
+          <div style={{ borderLeft: `2px solid ${C.accent}`, borderRight: `2px solid ${C.accent}`, padding: "14px 40px" }}>
+            <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: 50, lineHeight: 1.35 }}>
+              <Rich text={text} strong={strong} code={code} />
+            </div>
+          </div>
+          {note && <div style={{ fontFamily: MONO, fontSize: 26, color: C.muted, marginTop: 12, paddingLeft: 42 }}>※ {note}</div>}
         </div>
-      </div>
-      {note && <div style={{ fontFamily: MONO, fontSize: 32, color: C.muted, marginTop: 36, paddingLeft: 62 }}>※ {note}</div>}
-    </AbsoluteFill>
-  ),
+        {children}
+      </AbsoluteFill>
+    ) : (
+      <AbsoluteFill style={{ justifyContent: "center", padding: "0 240px", color: C.ink }}>
+        <div style={{ borderLeft: `2px solid ${C.accent}`, borderRight: `2px solid ${C.accent}`, padding: "30px 60px", position: "relative" }}>
+          <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: 78, lineHeight: 1.45 }}>
+            <Rich text={text} strong={strong} code={code} />
+          </div>
+        </div>
+        {note && <div style={{ fontFamily: MONO, fontSize: 32, color: C.muted, marginTop: 36, paddingLeft: 62 }}>※ {note}</div>}
+      </AbsoluteFill>
+    ),
   Heading: ({ text, appear, number }) => (
     <div style={{ color: C.ink }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 22, opacity: appear }}>
@@ -276,6 +289,40 @@ export const blueprint: Theme = {
   ),
   BulletMark: ({ index, active }) => (
     <div style={{ fontFamily: MONO, fontSize: 28, color: active ? C.accent : C.accent2, width: 80, flexShrink: 0, paddingTop: 10 }}>{pad2(index + 1)}.</div>
+  ),
+  ImageFrame: ({ caption, active, width, height, maxWidth, children }) => (
+    <div
+      style={{
+        position: "relative",
+        display: "flex",
+        flexDirection: "column",
+        width: "fit-content",
+        maxWidth,
+        background: "#0b2340",
+        border: `1.5px solid ${active ? C.accent : C.muted}`,
+        padding: 10,
+      }}
+    >
+      <div style={{ position: "relative", width, height, overflow: "hidden", background: "#07182c" }}>{children}</div>
+      {caption && (
+        <div
+          style={{
+            marginTop: 10,
+            maxWidth: maxWidth - 26,
+            fontFamily: MONO,
+            fontSize: 21,
+            lineHeight: 1.3,
+            color: active ? C.accent : C.ink,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          <span style={{ color: C.accent, marginRight: 8 }}>&gt;</span>
+          {caption}
+        </div>
+      )}
+    </div>
   ),
   Caption: ({ text, opacity }) => (
     <div style={{ opacity, fontFamily: MONO, fontSize: 38, color: C.ink, background: `${C.bg}f2`, border: `1.5px solid ${C.muted}`, padding: "12px 30px" }}>

@@ -322,14 +322,25 @@ export const whiteboard: Theme = {
     </AbsoluteFill>
     );
   },
-  Statement: ({ text, note }) => (
-    <AbsoluteFill style={{ justifyContent: "center", padding: "0 220px", fontFamily: HAND, color: C.ink }}>
-      <div style={{ fontSize: 84, fontWeight: 600, lineHeight: 1.45 }}>
-        <Rich text={text} strong={strong} code={code} />
-      </div>
-      {note && <div style={{ fontSize: 38, color: C.muted, marginTop: 40 }}>{note}</div>}
-    </AbsoluteFill>
-  ),
+  Statement: ({ text, note, compact, children }) =>
+    compact ? (
+      <AbsoluteFill style={{ justifyContent: "center", padding: "120px 150px 190px", gap: 26, fontFamily: HAND, color: C.ink }}>
+        <div>
+          <div style={{ fontSize: 54, fontWeight: 600, lineHeight: 1.35 }}>
+            <Rich text={text} strong={strong} code={code} />
+          </div>
+          {note && <div style={{ fontSize: 30, color: C.muted, marginTop: 10 }}>{note}</div>}
+        </div>
+        {children}
+      </AbsoluteFill>
+    ) : (
+      <AbsoluteFill style={{ justifyContent: "center", padding: "0 220px", fontFamily: HAND, color: C.ink }}>
+        <div style={{ fontSize: 84, fontWeight: 600, lineHeight: 1.45 }}>
+          <Rich text={text} strong={strong} code={code} />
+        </div>
+        {note && <div style={{ fontSize: 38, color: C.muted, marginTop: 40 }}>{note}</div>}
+      </AbsoluteFill>
+    ),
   Heading: ({ text, appear }) => (
     <div style={{ fontFamily: HAND, color: C.ink }}>
       <div style={{ fontSize: 64, fontWeight: 600, opacity: ramp(appear, 0, 0.6) }}>{text}</div>
@@ -347,6 +358,45 @@ export const whiteboard: Theme = {
         width={3}
       />
     </svg>
+  ),
+  ImageFrame: ({ caption, active, width, height, maxWidth, children }) => (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        width: "fit-content",
+        maxWidth,
+        background: C.panel,
+        border: `3px solid ${active ? C.accent : C.ink}`,
+        borderRadius: 10,
+        padding: 10,
+        boxShadow: active ? `0 0 0 5px ${C.highlight}99` : "5px 5px 0 #24231f1a",
+      }}
+    >
+      <div style={{ position: "relative", width, height, overflow: "hidden", borderRadius: 6, background: "#f2f0ea" }}>
+        {children}
+      </div>
+      {caption && (
+        <div
+          style={{
+            marginTop: 10,
+            maxWidth: maxWidth - 26,
+            fontFamily: HAND,
+            fontWeight: 600,
+            fontSize: 24,
+            lineHeight: 1.3,
+            color: active ? C.accent : C.ink,
+            textAlign: "center",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          {caption}
+        </div>
+      )}
+    </div>
   ),
   Caption: ({ text, opacity }) => (
     <div

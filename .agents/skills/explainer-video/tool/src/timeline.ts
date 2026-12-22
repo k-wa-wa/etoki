@@ -15,6 +15,7 @@ export type AudioEntry = {
   file: string; // プロジェクトからの相対パス
   duration: number; // 秒
   text: string;
+  speech?: string; // 読みを当てた後の発話文 (旧 manifest.json には無い)
   speaker: number;
   speed: number;
 };
@@ -47,15 +48,69 @@ export type Timeline = {
   missingAudio: string[]; // 原稿があるのに音声が無い (または古い) ビート
 };
 
+function buildReadingsRegex(readings?: Record<string, string>): RegExp | undefined {
+  if (!readings) return undefined;
+  const keys = Object.keys(readings).filter((k) => k.length > 0);
+  if (keys.length === 0) return undefined;
+  keys.sort((a, b) => b.length - a.length);
+  const alts = keys.map((k) => {
+    const esc = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pre = /^[A-Za-z0-9_]/.test(k) ? "(?<![A-Za-z0-9_])" : "";
+    const post = /[A-Za-z0-9_]$/.test(k) ? "(?![A-Za-z0-9_])" : "";
+    return `${pre}${esc}${post}`;
+  });
+  return new RegExp(alts.join("|"), "g");
+}
+
+// {表記|よみ} をよみにし、一括の読み (readings) を当て、強調の記号を外す。
+// 優先順: その場の {表記|よみ} > 長い登録語。置き換えた後の読みは再び置き換えない。
+export function speechText(text: string, readings?: Record<string, string>): string {
+  const re = buildReadingsRegex(readings);
+  const replaced = text
+    .split(/(\{[^|{}]+\|[^{}]+\})/g)
+    .map((seg) => {
+      const m = seg.match(/^\{[^|{}]+\|([^{}]+)\}$/);
+      if (m) return m[1];
+      if (!re) return seg;
+      return seg.replace(re, (hit) => readings![hit]);
+    })
+    .join("");
+  return replaced.replace(/\*\*|`/g, "");
+}
+
+// すべてのナレーションを集め、実際に置き換えが起きた readings のキーを返す。
+export function findUsedReadings(video: Video): Set<string> {
+  const used = new Set<string>();
+  const re = buildReadingsRegex(video.readings);
+  if (!re) return used;
+  for (const scene of video.scenes) {
+    for (const b of sceneBeats(scene)) {
+      if (!b.say) continue;
+      for (const seg of b.say.split(/(\{[^|{}]+\|[^{}]+\})/g)) {
+        if (/^\{[^|{}]+\|[^{}]+\}$/.test(seg)) continue;
+        for (const m of seg.matchAll(re)) used.add(m[0]);
+      }
+    }
+  }
+  return used;
+}
+
 // シーンをビートの並びに分ける。
 export function sceneBeats(scene: Scene): { say?: string }[] {
   switch (scene.type) {
     case "bullets": {
       const head = scene.say ? [{ say: scene.say }] : [];
-      return [
-        ...head,
-        ...scene.items.map((it) => ({ say: typeof it === "string" ? undefined : it.say })),
-      ];
+      if (scene.items && scene.items.length > 0) {
+        return [
+          ...head,
+          ...scene.items.map((it) => ({ say: typeof it === "string" ? undefined : it.say })),
+        ];
+      }
+      const imgs = scene.images ?? [];
+      if (imgs.some((img) => img.say)) {
+        return [...head, ...imgs.map((img) => ({ say: img.say }))];
+      }
+      return [{ say: scene.say }];
     }
     case "code":
     case "compare":
@@ -73,7 +128,10 @@ export function sceneBeats(scene: Scene): { say?: string }[] {
 
 // bullets / code / compare の先頭に scene.say のビートがあるか
 export function hasHeadBeat(scene: Scene): boolean {
-  if (scene.type === "bullets") return Boolean(scene.say);
+  if (scene.type === "bullets") {
+    if (scene.items && scene.items.length > 0) return Boolean(scene.say);
+    return Boolean(scene.say && scene.images?.some((img) => img.say));
+  }
   if (scene.type === "code" || scene.type === "compare") return Boolean(scene.say && scene.steps && scene.steps.length > 0);
   return false;
 }
@@ -83,10 +141,18 @@ export function voiceOf(video: Video) {
   return { speaker: video.voice.speaker ?? -1, speed: video.voice.speed };
 }
 
-export function audioMatches(entry: AudioEntry | undefined, say: string, voice: { speaker: number; speed: number }) {
+export function audioMatches(
+  entry: AudioEntry | undefined,
+  say: string,
+  voice: { speaker: number; speed: number },
+  readings?: Record<string, string>,
+) {
   if (!entry) return false;
   if (voice.speaker >= 0 && entry.speaker !== voice.speaker) return false;
-  return entry.text === say && entry.speed === voice.speed;
+  if (entry.speed !== voice.speed) return false;
+  const expectedSpeech = speechText(say, readings);
+  const actualSpeech = entry.speech ?? speechText(entry.text);
+  return actualSpeech === expectedSpeech;
 }
 
 export function buildTimeline(
@@ -106,12 +172,13 @@ export function buildTimeline(
       let seconds = MIN_BEAT;
       let audio: AudioEntry | undefined;
       if (b.say) {
-        if (audioMatches(entry, b.say, voice)) {
+        const spoken = speechText(b.say, video.readings);
+        if (audioMatches(entry, b.say, voice, video.readings)) {
           audio = entry;
           seconds = LEAD + entry!.duration + TAIL;
         } else {
           missingAudio.push(key);
-          seconds = LEAD + [...b.say].length / CHARS_PER_SEC / voice.speed + TAIL;
+          seconds = LEAD + [...spoken].length / CHARS_PER_SEC / voice.speed + TAIL;
         }
         seconds = Math.max(seconds, MIN_BEAT);
       }

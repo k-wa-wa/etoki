@@ -1,14 +1,16 @@
-// レビュー画面のサーバー。素材ディレクトリを見張り、変わったら画面に知らせる。
+// レビュー画面のサーバー。素材・review・remotion・src を見張り、変わったら画面に知らせる。
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import * as esbuild from "esbuild";
 import { loadState, loadVideo, paths } from "./project";
 import { KIT, ROOT, writeRegistry } from "./scenes";
 import { addComment, addReply, readComments, setStatus, submitDrafts } from "./comments";
 
 const REVIEW = path.join(ROOT, "review");
+const REMOTION = path.join(ROOT, "remotion");
+const SRC = path.join(ROOT, "src");
 
 // 画面のコードを組む。素材の一枚絵 (scenes/*.tsx) を "explainer-scenes" として差し込む
 async function buildApp(dir: string) {
@@ -36,24 +38,46 @@ async function buildApp(dir: string) {
     });
     return r.outputFiles[0].text;
   } catch (e: any) {
-    // 一枚絵の TSX が壊れていても画面は開き、誤りを出す
+    // 画面・Remotion・一枚絵の TSX が壊れていても画面は開き、直ったら自動で復帰する
     const msg = (e.errors ?? []).map((x: esbuild.Message) => `${x.location?.file ?? ""}:${x.location?.line ?? ""} ${x.text}`).join("\n") || String(e.message ?? e);
     console.error(`画面のビルドに失敗した:\n${msg}`);
-    return `document.getElementById("root").innerHTML = '<pre style="color:#e0a08a;padding:24px;white-space:pre-wrap">' + ${JSON.stringify("ビルドに失敗した (直すと自動で読み込み直す)\n\n" + msg)}.replace(/</g, "&lt;") + "</pre>";`;
+    return buildErrorScript("ビルドに失敗した (直すと自動で読み込み直す)\n\n" + msg);
   }
+}
+
+function buildErrorScript(message: string): string {
+  return `
+document.getElementById("root").innerHTML = '<pre style="color:#e0a08a;padding:24px;white-space:pre-wrap;font-family:monospace">' + ${JSON.stringify(message)}.replace(/</g, "&lt;") + "</pre>";
+if (!window.__explainerWatch) {
+  window.__explainerWatch = true;
+  const es = new EventSource("/events");
+  let ver;
+  es.addEventListener("hello", (ev) => {
+    const v = JSON.parse(ev.data).version;
+    if (ver && ver !== v) location.reload();
+    ver = v;
+  });
+  es.addEventListener("change", (ev) => {
+    if (JSON.parse(ev.data).what === "app") location.reload();
+  });
+}
+`;
 }
 
 const MIME: Record<string, string> = {
   ".wav": "audio/wav",
   ".mp4": "video/mp4",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
   ".srt": "text/plain; charset=utf-8",
   ".json": "application/json",
 };
 
 function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: string) {
   const stat = fs.statSync(file);
-  const type = MIME[path.extname(file)] ?? "application/octet-stream";
+  const type = MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
   const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
   if (range) {
     const start = range[1] ? Number(range[1]) : 0;
@@ -84,18 +108,50 @@ async function readBody(req: http.IncomingMessage): Promise<any> {
   return raw ? JSON.parse(raw) : {};
 }
 
-export async function serve(dir: string, opts: { port: number; host: string; open: boolean }) {
+// HTTP サーバー本体 (子プロセス側、または直接起動)
+async function serveWorker(dir: string, opts: { port: number; host: string }) {
   const p = paths(dir);
+  const serverVersion = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let assetVersion = 1;
   let app = await buildApp(dir);
   let registry = fs.readFileSync(writeRegistry(dir, loadVideo(dir).video), "utf8");
-  const rebuild = async () => {
-    app = await buildApp(dir);
-    registry = fs.readFileSync(writeRegistry(dir, loadVideo(dir).video), "utf8");
-    notify("app");
-  };
   const html = fs.readFileSync(path.join(REVIEW, "index.html"), "utf8");
   const css = () => fs.readFileSync(path.join(REVIEW, "style.css"), "utf8");
   const clients = new Set<http.ServerResponse>();
+
+  let timer: NodeJS.Timeout | undefined;
+  let pendingWhat: string | undefined;
+  const notify = (what: string) => {
+    // app (画面全体の再読み込み) が積まれていれば、後続の素材変更通知で消さない
+    if (pendingWhat !== "app") pendingWhat = what;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const send = pendingWhat ?? what;
+      pendingWhat = undefined;
+      for (const c of clients) c.write(`event: change\ndata: ${JSON.stringify({ what: send })}\n\n`);
+    }, 150);
+  };
+
+  let rebuildRunning = false;
+  let rebuildQueued = false;
+  const rebuild = async () => {
+    if (rebuildRunning) {
+      rebuildQueued = true;
+      return;
+    }
+    rebuildRunning = true;
+    try {
+      app = await buildApp(dir);
+      registry = fs.readFileSync(writeRegistry(dir, loadVideo(dir).video), "utf8");
+      notify("app");
+    } finally {
+      rebuildRunning = false;
+      if (rebuildQueued) {
+        rebuildQueued = false;
+        void rebuild();
+      }
+    }
+  };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -117,7 +173,7 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
         res.writeHead(204);
         return res.end();
       }
-      if (route === "GET /api/state") return json(res, 200, loadState(dir));
+      if (route === "GET /api/state") return json(res, 200, loadState(dir, { assetVersion }));
       if (route === "GET /api/comments") return json(res, 200, readComments(dir));
       if (route === "POST /api/comments") {
         const b = await readBody(req);
@@ -132,7 +188,8 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
       }
       if (route === "GET /events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-        res.write("retry: 2000\n\n");
+        res.write("retry: 500\n");
+        res.write(`event: hello\ndata: ${JSON.stringify({ version: serverVersion })}\n\n`);
         clients.add(res);
         req.on("close", () => clients.delete(res));
         return;
@@ -149,43 +206,223 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
     }
   });
 
-  // 素材が変わったら画面に知らせる
-  let timer: NodeJS.Timeout | undefined;
   let rebuildTimer: NodeJS.Timeout | undefined;
-  const notify = (what: string) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      for (const c of clients) c.write(`event: change\ndata: ${JSON.stringify({ what })}\n\n`);
-    }, 150);
+  const scheduleRebuild = () => {
+    clearTimeout(rebuildTimer);
+    rebuildTimer = setTimeout(() => void rebuild(), 150);
   };
+
   fs.mkdirSync(p.dir, { recursive: true });
-  fs.watch(p.dir, { recursive: true }, (_ev, name) => {
-    if (!name || name.endsWith(".lock") || name.endsWith(".tmp") || name.startsWith("out") || name.startsWith("stills")) return;
-    const n = name.toString();
-    // 一枚絵の TSX が変わった・一枚絵の一覧が変わったら、画面を組み直して読み込み直させる
-    const listChanged = n === "video.yaml" && fs.readFileSync(writeRegistry(dir, loadVideo(dir).video), "utf8") !== registry;
-    if (n.endsWith(".tsx") || listChanged) {
-      clearTimeout(rebuildTimer);
-      rebuildTimer = setTimeout(() => void rebuild(), 200);
-      return;
-    }
-    notify(n);
-  });
-  // 画面のコードが変わったら作り直す (道具を直しながら使うとき用)
-  fs.watch(REVIEW, () => void rebuild());
-  setInterval(() => {
+  const watchers: fs.FSWatcher[] = [];
+  watchers.push(
+    fs.watch(p.dir, { recursive: true }, (_ev, name) => {
+      if (!name) return;
+      const n = name.toString();
+      if (n.endsWith(".lock") || n.endsWith(".tmp") || n.startsWith("out") || n.startsWith("stills")) return;
+      assetVersion++;
+      // 一枚絵の TSX が変わった・一枚絵の一覧が変わったら、画面を組み直して読み込み直させる
+      const listChanged = n === "video.yaml" && fs.readFileSync(writeRegistry(dir, loadVideo(dir).video), "utf8") !== registry;
+      if (n.endsWith(".tsx") || listChanged) {
+        scheduleRebuild();
+        return;
+      }
+      notify(n);
+    }),
+  );
+  // 画面と Remotion のコードが変わったら組み直して再読み込みする
+  watchers.push(fs.watch(REVIEW, { recursive: true }, scheduleRebuild));
+  watchers.push(fs.watch(REMOTION, { recursive: true }, scheduleRebuild));
+
+  const ping = setInterval(() => {
     for (const c of clients) c.write(": ping\n\n");
   }, 20000).unref();
 
-  const port = await listen(server, opts.host, opts.port);
+  const exactPort = process.env.EXPLAINER_SERVE_EXACT_PORT === "1";
+  const port = await listen(server, opts.host, opts.port, exactPort ? 0 : 20);
   const url = `http://${opts.host === "0.0.0.0" ? "localhost" : opts.host}:${port}/`;
-  console.log(`レビュー画面: ${url}`);
-  console.log(`素材: ${p.dir}`);
-  if (opts.open) openInOrca(url);
+
+  const shutdown = () => {
+    clearInterval(ping);
+    clearTimeout(timer);
+    clearTimeout(rebuildTimer);
+    for (const w of watchers) w.close();
+    for (const c of clients) c.end();
+    clients.clear();
+    server.closeAllConnections?.();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 500).unref();
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+  process.on("disconnect", shutdown);
+
+  if (process.send) {
+    process.send({ type: "listening", port });
+  }
   return url;
 }
 
-function listen(server: http.Server, host: string, port: number): Promise<number> {
+// 親プロセス: tool/src/ を見張り、変わったら同じポートで子サーバーを再起動する。
+// tool/src/ が壊れている間は、誤りを出す仮サーバーを立てて直ったら自動で復帰する。
+export async function serve(dir: string, opts: { port: number; host: string; open: boolean }) {
+  if (process.env.EXPLAINER_SERVE_WORKER === "1") {
+    return serveWorker(dir, opts);
+  }
+
+  const p = paths(dir);
+  const tsxBin = path.join(ROOT, "node_modules", ".bin", "tsx");
+  const cliPath = path.join(ROOT, "src", "cli.ts");
+  let activePort = opts.port;
+  let opened = false;
+  let shuttingDown = false;
+  let child: ChildProcess | undefined;
+  let fallbackServer: http.Server | undefined;
+  const fallbackClients = new Set<http.ServerResponse>();
+
+  const closeFallback = () =>
+    new Promise<void>((resolve) => {
+      if (!fallbackServer) return resolve();
+      const s = fallbackServer;
+      fallbackServer = undefined;
+      for (const c of fallbackClients) c.end();
+      fallbackClients.clear();
+      s.closeAllConnections?.();
+      s.close(() => resolve());
+    });
+
+  const startFallback = async (errText: string) => {
+    await closeFallback();
+    if (shuttingDown) return;
+    const version = `err-${Date.now()}`;
+    const page = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>エラー — 解説動画レビュー</title></head><body style="margin:0;background:#191816;color:#e0a08a;font-family:monospace;padding:24px"><pre id="err" style="white-space:pre-wrap;margin:0"></pre><script>document.getElementById("err").textContent = ${JSON.stringify("サーバーの起動に失敗した (ソースを直すと自動で復帰する)\n\n" + errText)};const es = new EventSource("/events");let ver;es.addEventListener("hello", (ev) => { const v = JSON.parse(ev.data).version; if (ver && ver !== v) location.reload(); ver = v; });</script></body></html>`;
+    const srv = http.createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://x");
+      if (url.pathname === "/events") {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+        res.write("retry: 500\n");
+        res.write(`event: hello\ndata: ${JSON.stringify({ version })}\n\n`);
+        fallbackClients.add(res);
+        req.on("close", () => fallbackClients.delete(res));
+        return;
+      }
+      res.writeHead(500, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(page);
+    });
+    fallbackServer = srv;
+    try {
+      await listen(srv, opts.host, activePort, 0);
+    } catch (e: any) {
+      console.error(`仮サーバーの起動に失敗した: ${e.message ?? e}`);
+    }
+  };
+
+  const stopChild = () =>
+    new Promise<void>((resolve) => {
+      const c = child;
+      if (!c || c.exitCode !== null) {
+        child = undefined;
+        return resolve();
+      }
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (child === c) child = undefined;
+        resolve();
+      };
+      c.once("exit", done);
+      c.kill("SIGTERM");
+      setTimeout(() => {
+        if (!settled && c.exitCode === null) c.kill("SIGKILL");
+      }, 2000).unref();
+    });
+
+  let restartOp: Promise<void> = Promise.resolve();
+  let restartQueued = false;
+
+  const spawnChild = async (exactPort: boolean) => {
+    await closeFallback();
+    if (shuttingDown) return;
+    const args = [cliPath, "serve", path.resolve(dir), "--port", String(activePort), "--host", opts.host, "--no-open"];
+    const c = spawn(tsxBin, args, {
+      stdio: ["ignore", "inherit", "pipe", "ipc"],
+      env: {
+        ...process.env,
+        EXPLAINER_SERVE_WORKER: "1",
+        ...(exactPort ? { EXPLAINER_SERVE_EXACT_PORT: "1" } : {}),
+      },
+    });
+    child = c;
+    let stderrBuf = "";
+    c.stderr?.on("data", (chunk: Buffer) => {
+      process.stderr.write(chunk);
+      stderrBuf = (stderrBuf + chunk.toString("utf8")).slice(-16000);
+    });
+    let listening = false;
+    c.on("message", (msg: any) => {
+      if (msg?.type === "listening" && typeof msg.port === "number") {
+        listening = true;
+        activePort = msg.port;
+        const url = `http://${opts.host === "0.0.0.0" ? "localhost" : opts.host}:${activePort}/`;
+        if (!opened) {
+          opened = true;
+          console.log(`レビュー画面: ${url}`);
+          console.log(`素材: ${p.dir}`);
+          if (opts.open) openInOrca(url);
+        }
+      }
+    });
+    c.on("exit", (code, signal) => {
+      if (child === c) child = undefined;
+      if (shuttingDown) return;
+      // 通常の再起動 (stopChild) ではなく、起動失敗・異常終了したときは仮サーバーで誤りを出す
+      if (!listening && signal !== "SIGTERM" && signal !== "SIGKILL") {
+        void startFallback(stderrBuf || `exit code ${code ?? signal}`);
+      }
+    });
+  };
+
+  const triggerRestart = () => {
+    if (shuttingDown) return;
+    if (restartQueued) return;
+    restartQueued = true;
+    restartOp = restartOp.then(async () => {
+      restartQueued = false;
+      if (shuttingDown) return;
+      await stopChild();
+      await spawnChild(true);
+    });
+  };
+
+  let srcTimer: NodeJS.Timeout | undefined;
+  const srcWatcher = fs.watch(SRC, { recursive: true }, (_ev, name) => {
+    if (!name) return;
+    const n = name.toString();
+    if (n.endsWith(".tmp") || n.endsWith(".lock")) return;
+    clearTimeout(srcTimer);
+    srcTimer = setTimeout(triggerRestart, 150);
+  });
+
+  const cleanup = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearTimeout(srcTimer);
+    srcWatcher.close();
+    await closeFallback();
+    await stopChild();
+    process.exit(0);
+  };
+  process.on("SIGINT", () => void cleanup());
+  process.on("SIGTERM", () => void cleanup());
+  process.on("exit", () => {
+    if (child && child.exitCode === null) child.kill("SIGKILL");
+  });
+
+  await spawnChild(false);
+  return `http://${opts.host === "0.0.0.0" ? "localhost" : opts.host}:${activePort}/`;
+}
+
+function listen(server: http.Server, host: string, port: number, maxTries = 20): Promise<number> {
   return new Promise((resolve, reject) => {
     const tryPort = (n: number, left: number) => {
       server.once("error", (e: any) => {
@@ -194,7 +431,7 @@ function listen(server: http.Server, host: string, port: number): Promise<number
       });
       server.listen(n, host, () => resolve(n));
     };
-    tryPort(port, 20);
+    tryPort(port, maxTries);
   });
 }
 

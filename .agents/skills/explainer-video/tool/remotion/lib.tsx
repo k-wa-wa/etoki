@@ -1,6 +1,11 @@
 // シーン部品が共通で使う小さな道具
 import React, { createContext, useContext } from "react";
-import { Easing, interpolate } from "remotion";
+import { Easing, interpolate, staticFile } from "remotion";
+
+export type Assets = { mode: "static" } | { mode: "url"; base: string; v?: number };
+
+export const assetSrc = (assets: Assets, file: string) =>
+  assets.mode === "static" ? staticFile(file) : `${assets.base}${file}${assets.v ? `?v=${assets.v}` : ""}`;
 
 // 画面の組み (1920x1080)
 export const PAD_X = 150;

@@ -4,6 +4,11 @@ theme: whiteboard
 voice:
   speed: 1.5
 subtitles: true
+# 読みの一括登録
+readings:
+  DNS: ディーエヌエス
+  TTL: ティーティーエル
+  TLD: ティーエルディー
 # 一枚絵の役割。書いた順にテーマの色が割り当たる
 roles:
   client: { label: 利用者の端末 }
@@ -68,6 +73,17 @@ scenes:
       - say: 短くすると、IP アドレスを変えたときにすぐ行き渡ります。引っ越しの前だけ短くする、という使い分けがよくあります。
         show: right
 
+  - id: cache-effect
+    type: bullets
+    heading: キャッシュの有無でどう変わるか
+    images:
+      - src: images/cache-miss.png
+        caption: 初回は 3 段の問い合わせ
+        say: 初回はルート・TLD・権威の順に聞くので時間がかかります。
+      - src: images/cache-hit.png
+        caption: 2 回目はキャッシュから即答
+        say: 二回目はフルリゾルバのキャッシュからすぐ返ります。
+
   - id: dig
     type: code
     heading: 自分で確かめる
@@ -85,6 +101,21 @@ scenes:
         lines: "2-4"
       - say: 最後の行が答えです。三六〇〇は、一時間覚えてよいという TTL です。
         lines: "5"
+
+  - id: dig-check
+    type: bullets
+    heading: 答えと応答時間を見る
+    images:
+      - src: images/dig-screen.png
+        crop: { x: 50, y: 90, w: 1080, h: 480 }
+        caption: ANSWER SECTION の結果
+    items:
+      - text: "**A レコード** が答えの番号"
+        say: 画面の ANSWER SECTION にある A レコードが、名前に対応する IP アドレスです。
+      - text: "**3600** が TTL の秒数"
+        say: その前の 3600 が TTL で、一時間覚えてよいという意味になります。
+      - text: "**Query time** で確認"
+        say: 下の Query time を見ると、キャッシュが効いているかも確かめられます。
 
   - id: summary
     type: bullets

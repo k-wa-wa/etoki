@@ -212,15 +212,29 @@ export const editorial: Theme = {
       </AbsoluteFill>
     );
   },
-  Statement: ({ text, note }) => (
-    <AbsoluteFill style={{ justifyContent: "center", padding: `0 260px 0 ${LEFT}px`, color: C.ink }}>
-      <div style={{ fontFamily: SERIF, fontSize: 140, lineHeight: 0.6, color: C.accent }}>“</div>
-      <div style={{ fontFamily: SERIF, fontWeight: 800, fontSize: 86, lineHeight: 1.4 }}>
-        <Rich text={text} strong={strong} code={code} />
-      </div>
-      {note && <div style={{ fontFamily: SANS, fontSize: 36, color: C.muted, marginTop: 44, borderLeft: `4px solid ${C.accent}`, paddingLeft: 24 }}>{note}</div>}
-    </AbsoluteFill>
-  ),
+  Statement: ({ text, note, compact, children }) =>
+    compact ? (
+      <AbsoluteFill style={{ justifyContent: "center", padding: `120px 150px 190px ${LEFT}px`, gap: 24, color: C.ink }}>
+        <div>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
+            <div style={{ fontFamily: SERIF, fontSize: 80, lineHeight: 0.85, color: C.accent }}>“</div>
+            <div style={{ fontFamily: SERIF, fontWeight: 800, fontSize: 54, lineHeight: 1.32 }}>
+              <Rich text={text} strong={strong} code={code} />
+            </div>
+          </div>
+          {note && <div style={{ fontFamily: SANS, fontSize: 28, color: C.muted, marginTop: 10, borderLeft: `4px solid ${C.accent}`, paddingLeft: 18 }}>{note}</div>}
+        </div>
+        {children}
+      </AbsoluteFill>
+    ) : (
+      <AbsoluteFill style={{ justifyContent: "center", padding: `0 260px 0 ${LEFT}px`, color: C.ink }}>
+        <div style={{ fontFamily: SERIF, fontSize: 140, lineHeight: 0.6, color: C.accent }}>“</div>
+        <div style={{ fontFamily: SERIF, fontWeight: 800, fontSize: 86, lineHeight: 1.4 }}>
+          <Rich text={text} strong={strong} code={code} />
+        </div>
+        {note && <div style={{ fontFamily: SANS, fontSize: 36, color: C.muted, marginTop: 44, borderLeft: `4px solid ${C.accent}`, paddingLeft: 24 }}>{note}</div>}
+      </AbsoluteFill>
+    ),
   Heading: ({ text, appear, number }) => (
     <div style={{ color: C.ink, opacity: appear }}>
       <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
@@ -233,6 +247,43 @@ export const editorial: Theme = {
   BulletMark: ({ index, active }) => (
     <div style={{ fontFamily: MONO, fontSize: 28, fontWeight: 500, color: active ? C.accent : C.muted, width: 70, flexShrink: 0, paddingTop: 12, letterSpacing: 2 }}>
       {pad2(index + 1)}
+    </div>
+  ),
+  ImageFrame: ({ caption, active, width, height, maxWidth, children }) => (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        width: "fit-content",
+        maxWidth,
+        background: C.panel,
+        border: `2px solid ${active ? C.accent : C.ink}`,
+        padding: 10,
+        boxShadow: active ? `6px 6px 0 ${C.accent}` : "6px 6px 0 #1b1a171c",
+      }}
+    >
+      <div style={{ position: "relative", width, height, overflow: "hidden", background: "#e6dfd0" }}>{children}</div>
+      {caption && (
+        <div
+          style={{
+            marginTop: 10,
+            paddingTop: 8,
+            borderTop: `1px solid ${C.ink}22`,
+            maxWidth: maxWidth - 26,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            fontFamily: SANS,
+            fontWeight: 500,
+            fontSize: 22,
+            lineHeight: 1.3,
+            color: active ? C.accent : C.ink,
+          }}
+        >
+          <span style={{ width: 5, height: 18, background: C.accent, flexShrink: 0 }} />
+          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{caption}</span>
+        </div>
+      )}
     </div>
   ),
   Caption: ({ text, opacity }) => (

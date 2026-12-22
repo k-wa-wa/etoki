@@ -113,7 +113,7 @@ async function main() {
       if (!video) fail(errors.join("\n") || "video.yaml が無い");
       for (const scene of video!.scenes) {
         console.log(`\n## ${scene.id} (${scene.type})`);
-        sceneBeats(scene).forEach((b, i) => console.log(`${String(i + 1).padStart(2)}. ${b.say ? speechText(b.say) : "(ナレーションなし)"}`));
+        sceneBeats(scene).forEach((b, i) => console.log(`${String(i + 1).padStart(2)}. ${b.say ? speechText(b.say, video!.readings) : "(ナレーションなし)"}`));
       }
       return;
     }
@@ -128,8 +128,14 @@ async function main() {
         console.log(JSON.stringify({ errors: s.errors, findings: s.findings, missingAudio: s.timeline?.missingAudio ?? [], seconds: s.timeline ? s.timeline.frames / 30 : 0 }, null, 2));
       } else {
         if (!s.video && s.errors.length === 0) console.log("video.yaml が無い");
-        for (const e of s.errors) console.log(`error ${e}`);
-        for (const f of s.findings) console.log(`${f.level} [${f.scene ?? "-"}] ${f.message}`);
+        for (const f of s.findings) {
+          const line = f.line ? `${f.line}行目: ` : "";
+          console.log(`${f.level} [${f.scene ?? "-"}] ${line}${f.message}`);
+          console.log(`  直し方: ${f.hint}`);
+        }
+        if (s.findings.length === 0) {
+          for (const e of s.errors) console.log(`error ${e}`);
+        }
         if (s.timeline) {
           console.log(`長さ ${(s.timeline.frames / 30).toFixed(1)}秒 / シーン ${s.timeline.scenes.length} / ビート ${s.timeline.beats.length}`);
           if (s.timeline.missingAudio.length) console.log(`音声が無い・古いビート: ${s.timeline.missingAudio.length} (tts で作る)`);

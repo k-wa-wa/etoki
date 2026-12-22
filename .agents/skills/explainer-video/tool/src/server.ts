@@ -112,7 +112,6 @@ async function readBody(req: http.IncomingMessage): Promise<any> {
 async function serveWorker(dir: string, opts: { port: number; host: string }) {
   const p = paths(dir);
   const serverVersion = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  let assetVersion = 1;
   let app = await buildApp(dir);
   let registry = fs.readFileSync(writeRegistry(dir, loadVideo(dir).video), "utf8");
   const html = fs.readFileSync(path.join(REVIEW, "index.html"), "utf8");
@@ -173,7 +172,7 @@ async function serveWorker(dir: string, opts: { port: number; host: string }) {
         res.writeHead(204);
         return res.end();
       }
-      if (route === "GET /api/state") return json(res, 200, loadState(dir, { assetVersion }));
+      if (route === "GET /api/state") return json(res, 200, loadState(dir));
       if (route === "GET /api/comments") return json(res, 200, readComments(dir));
       if (route === "POST /api/comments") {
         const b = await readBody(req);
@@ -219,7 +218,6 @@ async function serveWorker(dir: string, opts: { port: number; host: string }) {
       if (!name) return;
       const n = name.toString();
       if (n.endsWith(".lock") || n.endsWith(".tmp") || n.startsWith("out") || n.startsWith("stills")) return;
-      assetVersion++;
       // 一枚絵の TSX が変わった・一枚絵の一覧が変わったら、画面を組み直して読み込み直させる
       const listChanged = n === "video.yaml" && fs.readFileSync(writeRegistry(dir, loadVideo(dir).video), "utf8") !== registry;
       if (n.endsWith(".tsx") || listChanged) {
@@ -276,6 +274,7 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
   let opened = false;
   let shuttingDown = false;
   let child: ChildProcess | undefined;
+  const stopping = new WeakSet<ChildProcess>();
   let fallbackServer: http.Server | undefined;
   const fallbackClients = new Set<http.ServerResponse>();
 
@@ -290,9 +289,9 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
       s.close(() => resolve());
     });
 
-  const startFallback = async (errText: string) => {
+  const startFallback = async (errText: string): Promise<boolean> => {
     await closeFallback();
-    if (shuttingDown) return;
+    if (shuttingDown) return false;
     const version = `err-${Date.now()}`;
     const page = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>エラー — 解説動画レビュー</title></head><body style="margin:0;background:#191816;color:#e0a08a;font-family:monospace;padding:24px"><pre id="err" style="white-space:pre-wrap;margin:0"></pre><script>document.getElementById("err").textContent = ${JSON.stringify("サーバーの起動に失敗した (ソースを直すと自動で復帰する)\n\n" + errText)};const es = new EventSource("/events");let ver;es.addEventListener("hello", (ev) => { const v = JSON.parse(ev.data).version; if (ver && ver !== v) location.reload(); ver = v; });</script></body></html>`;
     const srv = http.createServer((req, res) => {
@@ -311,8 +310,11 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
     fallbackServer = srv;
     try {
       await listen(srv, opts.host, activePort, 0);
+      return true;
     } catch (e: any) {
-      console.error(`仮サーバーの起動に失敗した: ${e.message ?? e}`);
+      fallbackServer = undefined;
+      console.error(`仮サーバーも起動できない: ${e.message ?? e}`);
+      return false;
     }
   };
 
@@ -323,6 +325,7 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
         child = undefined;
         return resolve();
       }
+      stopping.add(c);
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -339,6 +342,22 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
 
   let restartOp: Promise<void> = Promise.resolve();
   let restartQueued = false;
+  let resolveFirst: ((url: string) => void) | undefined;
+  let rejectFirst: ((err: Error) => void) | undefined;
+
+  const announceReady = (port: number) => {
+    activePort = port;
+    const url = `http://${opts.host === "0.0.0.0" ? "localhost" : opts.host}:${activePort}/`;
+    if (!opened) {
+      opened = true;
+      console.log(`レビュー画面: ${url}`);
+      console.log(`素材: ${p.dir}`);
+      if (opts.open) openInOrca(url);
+    }
+    resolveFirst?.(url);
+    resolveFirst = undefined;
+    rejectFirst = undefined;
+  };
 
   const spawnChild = async (exactPort: boolean) => {
     await closeFallback();
@@ -362,23 +381,33 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
     c.on("message", (msg: any) => {
       if (msg?.type === "listening" && typeof msg.port === "number") {
         listening = true;
-        activePort = msg.port;
-        const url = `http://${opts.host === "0.0.0.0" ? "localhost" : opts.host}:${activePort}/`;
-        if (!opened) {
-          opened = true;
-          console.log(`レビュー画面: ${url}`);
-          console.log(`素材: ${p.dir}`);
-          if (opts.open) openInOrca(url);
-        }
+        announceReady(msg.port);
       }
     });
-    c.on("exit", (code, signal) => {
+    c.on("exit", async (code, signal) => {
       if (child === c) child = undefined;
-      if (shuttingDown) return;
-      // 通常の再起動 (stopChild) ではなく、起動失敗・異常終了したときは仮サーバーで誤りを出す
-      if (!listening && signal !== "SIGTERM" && signal !== "SIGKILL") {
-        void startFallback(stderrBuf || `exit code ${code ?? signal}`);
+      if (shuttingDown || stopping.has(c)) return;
+      const reason = stderrBuf || `exit code ${code ?? signal}`;
+      if (listening) console.error(`子サーバーが異常終了した (${code ?? signal})`);
+      const ok = await startFallback(reason);
+      if (ok) {
+        if (!opened) announceReady(activePort);
+        return;
       }
+      if (rejectFirst) {
+        const rej = rejectFirst;
+        resolveFirst = undefined;
+        rejectFirst = undefined;
+        shuttingDown = true;
+        clearTimeout(srcTimer);
+        srcWatcher.close();
+        rej(new Error(reason));
+        return;
+      }
+      shuttingDown = true;
+      clearTimeout(srcTimer);
+      srcWatcher.close();
+      process.exit(1);
     });
   };
 
@@ -418,8 +447,11 @@ export async function serve(dir: string, opts: { port: number; host: string; ope
     if (child && child.exitCode === null) child.kill("SIGKILL");
   });
 
-  await spawnChild(false);
-  return `http://${opts.host === "0.0.0.0" ? "localhost" : opts.host}:${activePort}/`;
+  return new Promise<string>((resolve, reject) => {
+    resolveFirst = resolve;
+    rejectFirst = reject;
+    void spawnChild(false);
+  });
 }
 
 function listen(server: http.Server, host: string, port: number, maxTries = 20): Promise<number> {

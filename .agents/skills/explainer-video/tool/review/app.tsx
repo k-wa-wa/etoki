@@ -16,7 +16,7 @@ type ApiState = {
   video?: Video;
   timeline?: Timeline;
   imageInfo?: Record<string, ImageMeta>;
-  assetVersion?: number;
+  assetVersions?: Record<string, number>;
   errors: string[];
   findings: Finding[];
   outline?: string;
@@ -237,7 +237,7 @@ const App: React.FC = () => {
                     video,
                     timeline,
                     imageInfo: state.imageInfo,
-                    assets: { mode: "url", base: "/files/", v: state.assetVersion },
+                    assets: { mode: "url", base: "/files/", versions: state.assetVersions },
                   }}
                   durationInFrames={timeline.frames}
                   fps={FPS}

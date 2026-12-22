@@ -42,7 +42,10 @@ export function checkRubySyntax(text: string, isSay: boolean): { message: string
     const ch = src[i];
     if (ch === "{") {
       if (inBrace) {
-        return { message: "{表記|よみ} が入れ子になっている", hint: "外側の } を閉じてから次の { を書く" };
+        if (isSay || hasPipe) {
+          return { message: "{表記|よみ} が入れ子になっている", hint: "外側の } を閉じてから次の { を書く" };
+        }
+        // 表示用テキストで前の '{' に '|' が無ければ単なる '{' として扱い、ここから新しく判定する
       }
       inBrace = true;
       hasPipe = false;
@@ -71,12 +74,14 @@ export function checkRubySyntax(text: string, isSay: boolean): { message: string
         return { message: "{表記|よみ} の表記または読みが空である", hint: "表記と読みの両方を書く" };
       }
       inBrace = false;
+      hasPipe = false;
     } else if (inBrace) {
       if (hasPipe) readingLen++;
       else notationLen++;
     }
   }
-  if (inBrace) {
+  // 表示用テキストでは '|' を含む未閉鎖 '{...|...' だけをエラーにし、"f(x) {" のような '{' 単独は許す
+  if (inBrace && (isSay || hasPipe)) {
     return { message: "'{表記|よみ}' が '}' で閉じられていない", hint: "末尾に '}' を補う" };
   }
   return undefined;

@@ -350,23 +350,42 @@ export type State = {
   video?: Video;
   timeline?: Timeline;
   imageInfo?: Record<string, ImageMeta>;
-  assetVersion?: number;
+  assetVersions?: Record<string, number>;
   errors: string[];
   findings: Finding[];
   outline?: string;
 };
 
-export function loadState(dir: string, opts?: { assetVersion?: number }): State {
+function fileMtime(filePath: string): number | undefined {
+  try {
+    return Math.trunc(fs.statSync(filePath).mtimeMs);
+  } catch {
+    return undefined;
+  }
+}
+
+export function loadState(dir: string): State {
   const p = paths(dir);
   const { video, errors, findings: loadFindings, lineAt } = loadVideo(dir);
   const outline = fs.existsSync(p.outline) ? fs.readFileSync(p.outline, "utf8") : undefined;
   let timeline: Timeline | undefined;
   let imageInfo: Record<string, ImageMeta> | undefined;
+  let assetVersions: Record<string, number> | undefined;
   let findings: Finding[] = [...loadFindings];
   if (video && errors.length === 0) {
     timeline = buildTimeline(video, loadManifest(dir), voiceOf(video));
     const imgs = collectImageInfo(dir, video, lineAt);
     imageInfo = imgs.info;
+    assetVersions = {};
+    for (const src of Object.keys(imageInfo)) {
+      const m = fileMtime(path.join(p.dir, src));
+      if (m !== undefined) assetVersions[src] = m;
+    }
+    for (const b of timeline.beats) {
+      if (!b.audio) continue;
+      const m = fileMtime(path.join(p.dir, b.audio.file));
+      if (m !== undefined) assetVersions[b.audio.file] = m;
+    }
     findings = [...findings, ...imgs.findings, ...lint(video, lineAt), ...lintSceneSources(dir, video, lineAt)];
   }
   return {
@@ -375,7 +394,7 @@ export function loadState(dir: string, opts?: { assetVersion?: number }): State 
     video,
     timeline,
     imageInfo,
-    assetVersion: opts?.assetVersion,
+    assetVersions,
     errors,
     findings,
     outline,

@@ -48,9 +48,36 @@ function parseWebp(buf: Buffer): { w: number; h: number } | undefined {
   return undefined;
 }
 
+function parseExifOrientation(buf: Buffer, tiffStart: number, end: number): number | undefined {
+  if (tiffStart + 8 > end) return undefined;
+  const order = buf.toString("ascii", tiffStart, tiffStart + 2);
+  const le = order === "II" ? true : order === "MM" ? false : undefined;
+  if (le === undefined) return undefined;
+  const u16 = (p: number) => (le ? buf.readUInt16LE(p) : buf.readUInt16BE(p));
+  const u32 = (p: number) => (le ? buf.readUInt32LE(p) : buf.readUInt32BE(p));
+  if (u16(tiffStart + 2) !== 42) return undefined;
+  const ifdOff = u32(tiffStart + 4);
+  const ifd = tiffStart + ifdOff;
+  if (ifd + 2 > end) return undefined;
+  const count = u16(ifd);
+  for (let i = 0; i < count; i++) {
+    const entry = ifd + 2 + i * 12;
+    if (entry + 12 > end) break;
+    const tag = u16(entry);
+    const type = u16(entry + 2);
+    const num = u32(entry + 4);
+    if (tag === 0x0112 && type === 3 && num === 1) {
+      return u16(entry + 8);
+    }
+  }
+  return undefined;
+}
+
 function parseJpeg(buf: Buffer): { w: number; h: number } | undefined {
   if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return undefined;
   let off = 2;
+  let dims: { w: number; h: number } | undefined;
+  let orientation: number | undefined;
   while (off < buf.length) {
     if (buf[off] !== 0xff) {
       off++;
@@ -59,21 +86,32 @@ function parseJpeg(buf: Buffer): { w: number; h: number } | undefined {
     while (off < buf.length && buf[off] === 0xff) off++;
     if (off >= buf.length) break;
     const marker = buf[off++];
-    if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) continue;
+    if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (marker === 0xd8 || marker === 0xd9 || marker === 0xda) break; // EOI / SOS 以降は圧縮データ
     if (off + 2 > buf.length) break;
     const len = buf.readUInt16BE(off);
     if (len < 2 || off + len > buf.length) break;
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+    if (marker === 0xe1 && orientation === undefined && off + 8 <= off + len) {
+      if (buf.toString("ascii", off + 2, off + 8) === "Exif\0\0") {
+        orientation = parseExifOrientation(buf, off + 8, off + len);
+      }
+    }
+    if (!dims && marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       if (off + 7 <= buf.length) {
         const h = buf.readUInt16BE(off + 3);
         const w = buf.readUInt16BE(off + 5);
-        if (w > 0 && h > 0) return { w, h };
+        if (w > 0 && h > 0) dims = { w, h };
       }
-      break;
     }
     off += len;
+    if (dims && orientation !== undefined) break;
   }
-  return undefined;
+  if (!dims) return undefined;
+  // EXIF Orientation 5〜8 は 90° / 270° 回転を伴うため、ブラウザの表示向きに合わせて縦横を入れ替える
+  if (orientation !== undefined && orientation >= 5 && orientation <= 8) {
+    return { w: dims.h, h: dims.w };
+  }
+  return dims;
 }
 
 export function readImageMeta(filePath: string): { ok: true; meta: ImageMeta } | { ok: false; message: string; hint: string } {

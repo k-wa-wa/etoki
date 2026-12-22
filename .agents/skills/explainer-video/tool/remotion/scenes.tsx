@@ -123,7 +123,23 @@ const ImageCard: React.FC<{
             }}
           />
         ) : (
-          <Img src={src} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+          <div
+            style={{
+              width: "100%",
+              height: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 24,
+              textAlign: "center",
+              fontFamily: ctx.theme.family.mono,
+              fontSize: 22,
+              color: ctx.theme.colors.muted,
+              wordBreak: "break-all",
+            }}
+          >
+            画像が無い: {img.src}
+          </div>
         )}
       </ctx.theme.ImageFrame>
     </div>

@@ -45,6 +45,33 @@ function makeJpeg(w: number, h: number): Buffer {
   ]);
 }
 
+function makeJpegWithOrientation(w: number, h: number, orientation: number): Buffer {
+  // SOI + APP1 (Exif II, Orientation tag 0x0112) + SOF0
+  const exifPayload = Buffer.from([
+    0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // "Exif\0\0"
+    0x49, 0x49, 0x2a, 0x00, // II + 42
+    0x08, 0x00, 0x00, 0x00, // IFD0 offset = 8
+    0x01, 0x00, // 1 entry
+    0x12, 0x01, // tag 0x0112 (Orientation)
+    0x03, 0x00, // type SHORT
+    0x01, 0x00, 0x00, 0x00, // count 1
+    orientation & 0xff, 0x00, 0x00, 0x00, // value
+    0x00, 0x00, 0x00, 0x00, // next IFD
+  ]);
+  const app1Len = exifPayload.length + 2;
+  return Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xe1, (app1Len >> 8) & 0xff, app1Len & 0xff]),
+    exifPayload,
+    Buffer.from([
+      0xff, 0xc0, 0x00, 0x0b, 0x08,
+      (h >> 8) & 0xff, h & 0xff,
+      (w >> 8) & 0xff, w & 0xff,
+      0x03, 0x01, 0x11, 0x00,
+      0xff, 0xd9,
+    ]),
+  ]);
+}
+
 function withTempProject(yaml: string, files: Record<string, Buffer> = {}): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "explainer-test-"));
   fs.writeFileSync(path.join(dir, "video.yaml"), yaml);
@@ -260,6 +287,78 @@ scenes:
     assert.equal(j.findings[0].line, 3);
     assert.ok(typeof j.findings[0].message === "string" && j.findings[0].message.length > 0);
     assert.ok(typeof j.findings[0].hint === "string" && j.findings[0].hint.length > 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("表示用テキストの単独 '{' は許し、'|' を含む未閉鎖ルビだけを検出する", () => {
+  const dir = withTempProject(`
+title: "関数 f(x) {"
+scenes:
+  - id: title
+    type: title
+    title: "if (x) { {DNS|ディーエヌエス} {"
+    say: 開始します。
+  - id: bad
+    type: statement
+    text: "表示 {DNS|ディーエヌエス"
+    say: 終わりです。
+`);
+  try {
+    const s = loadState(dir);
+    assert.equal(s.findings.filter((f) => f.scene === "title" && f.level === "error").length, 0);
+    assert.ok(s.findings.some((f) => f.scene === "bad" && f.level === "error" && f.message.includes("閉じられていない")));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("JPEG の EXIF Orientation (5〜8) で縦横を入れ替え、assetVersions をファイル単位で持つ", () => {
+  const dir = withTempProject(
+    `
+title: EXIF テスト
+scenes:
+  - id: title
+    type: title
+    title: 題
+    say: 開始。
+  - id: s1
+    type: bullets
+    heading: 写真
+    images:
+      - src: images/portrait.jpg
+        crop: { x: 0, y: 0, w: 300, h: 400 }
+      - src: images/other.png
+    items: [確認]
+`,
+    {
+      "images/portrait.jpg": makeJpegWithOrientation(400, 300, 6),
+      "images/other.png": makePng(200, 100),
+    },
+  );
+  try {
+    const s1 = loadState(dir);
+    // Orientation 6 により 400x300 -> 300x400 になり、crop 300x400 も収まる
+    assert.deepEqual(s1.imageInfo?.["images/portrait.jpg"], { w: 300, h: 400, format: "jpeg" });
+    assert.equal(s1.findings.filter((f) => f.level === "error").length, 0);
+
+    const vPngBefore = s1.assetVersions?.["images/other.png"];
+    const vJpgBefore = s1.assetVersions?.["images/portrait.jpg"];
+    assert.ok(vPngBefore && vJpgBefore);
+
+    // comments.json を書いても画像の version は変わらない
+    fs.writeFileSync(path.join(dir, "comments.json"), "{}");
+    const s2 = loadState(dir);
+    assert.equal(s2.assetVersions?.["images/other.png"], vPngBefore);
+    assert.equal(s2.assetVersions?.["images/portrait.jpg"], vJpgBefore);
+
+    // portrait.jpg だけ mtime を変えると portrait.jpg の version だけ変わる
+    const nextTime = new Date(Date.now() + 5000);
+    fs.utimesSync(path.join(dir, "images/portrait.jpg"), nextTime, nextTime);
+    const s3 = loadState(dir);
+    assert.notEqual(s3.assetVersions?.["images/portrait.jpg"], vJpgBefore);
+    assert.equal(s3.assetVersions?.["images/other.png"], vPngBefore);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

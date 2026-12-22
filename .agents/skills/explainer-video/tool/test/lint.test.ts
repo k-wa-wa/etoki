@@ -363,3 +363,63 @@ scenes:
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("images 非対応シーンの単数 image は bullets/statement のみと案内し、images への書き換えを勧めない", () => {
+  const dir = withTempProject(`
+title: 非対応シーンテスト
+roles:
+  app: { label: アプリ }
+scenes:
+  - id: sc-title
+    type: title
+    title: 題
+    image:
+      - src: images/a.png
+  - id: sc-section
+    type: section
+    title: 章
+    image:
+      - src: images/a.png
+  - id: sc-code
+    type: code
+    heading: コード
+    code: "echo 1"
+    image:
+      - src: images/a.png
+  - id: sc-compare
+    type: compare
+    heading: 比較
+    left: { title: A, items: [x] }
+    right: { title: B, items: [y] }
+    image:
+      - src: images/a.png
+  - id: sc-custom
+    type: custom
+    file: scenes/flow.tsx
+    steps:
+      - { say: 動きます }
+    image:
+      - src: images/a.png
+  - id: sc-stmt
+    type: statement
+    text: 発言
+    image:
+      - src: images/a.png
+`);
+  try {
+    const s = loadState(dir);
+    for (const id of ["sc-title", "sc-section", "sc-code", "sc-compare", "sc-custom"]) {
+      const f = s.findings.find((x) => x.scene === id && x.message.includes("'image'"));
+      assert.ok(f, `${id} で image の指摘が出る`);
+      assert.equal(f.level, "error");
+      assert.ok(typeof f.line === "number" && f.line > 0);
+      assert.match(f.hint, /bullets と statement/);
+      assert.doesNotMatch(f.hint, /'images' の間違い/);
+    }
+    const fStmt = s.findings.find((x) => x.scene === "sc-stmt" && x.message.includes("'image'"));
+    assert.ok(fStmt);
+    assert.match(fStmt.hint, /'images' の間違い/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

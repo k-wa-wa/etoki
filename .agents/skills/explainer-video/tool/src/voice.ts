@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { loadVideo, loadManifest, paths, writeAtomic } from "./project";
+import { loadManifest, paths, requireValidVideo, writeAtomic } from "./project";
 import { audioMatches, sceneBeats, speechText, voiceOf, type AudioManifest } from "./timeline";
 export { speechText };
 
@@ -146,8 +146,7 @@ async function synth(text: string, speaker: number, speed: number): Promise<Buff
 
 // 原稿が変わったビートだけ作り直す。使わなくなった音声は消す
 export async function synthesizeProject(dir: string, opts: { force?: boolean } = {}) {
-  const { video, errors } = loadVideo(dir);
-  if (!video || errors.length) throw new Error(`video.yaml に誤りがある:\n${errors.join("\n")}`);
+  const { video } = requireValidVideo(dir);
   await ensureEngine();
   const p = paths(dir);
   const manifest: AudioManifest = loadManifest(dir);

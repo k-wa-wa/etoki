@@ -12,6 +12,14 @@ const REVIEW = path.join(ROOT, "review");
 const REMOTION = path.join(ROOT, "remotion");
 const SRC = path.join(ROOT, "src");
 
+// 素材監視から除外する判定: 一時/ロックファイルと生成物ディレクトリ (out/・stills/) のみ外す
+export function shouldIgnoreWatchPath(name: string): boolean {
+  const normalized = name.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (normalized.endsWith(".lock") || normalized.endsWith(".tmp")) return true;
+  const top = normalized.split("/")[0];
+  return top === "out" || top === "stills";
+}
+
 // 画面のコードを組む。素材の一枚絵 (scenes/*.tsx) を "explainer-scenes" として差し込む
 async function buildApp(dir: string) {
   const registry = writeRegistry(dir, loadVideo(dir).video);
@@ -217,7 +225,7 @@ async function serveWorker(dir: string, opts: { port: number; host: string }) {
     fs.watch(p.dir, { recursive: true }, (_ev, name) => {
       if (!name) return;
       const n = name.toString();
-      if (n.endsWith(".lock") || n.endsWith(".tmp") || n.startsWith("out") || n.startsWith("stills")) return;
+      if (shouldIgnoreWatchPath(n)) return;
       // 一枚絵の TSX が変わった・一枚絵の一覧が変わったら、画面を組み直して読み込み直させる
       const listChanged = n === "video.yaml" && fs.readFileSync(writeRegistry(dir, loadVideo(dir).video), "utf8") !== registry;
       if (n.endsWith(".tsx") || listChanged) {

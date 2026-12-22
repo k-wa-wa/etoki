@@ -20,7 +20,7 @@ import {
   type Video,
 } from "./schema";
 import { buildTimeline, voiceOf, type AudioManifest, type Timeline } from "./timeline";
-import { lint, type Finding, type LineLocator } from "./lint";
+import { formatFindings, lint, type Finding, type LineLocator } from "./lint";
 import { lintSceneSources } from "./scenes";
 import { collectImageInfo, type ImageMeta } from "./images";
 
@@ -182,7 +182,16 @@ function issueToFindings(issue: any, data: any, lineAt: LineLocator): Finding[] 
     return issue.keys.map((k: string) => {
       const keyPath = [...p, k];
       const line = lineAt(keyPath, true);
-      if (k === "image") {
+      if (k === "image" && p.length === 2 && p[0] === "scenes" && sceneType) {
+        if (sceneType !== "bullets" && sceneType !== "statement") {
+          return {
+            level: "error",
+            line,
+            scene,
+            message: `${sceneType} シーンに 'image' は書けない`,
+            hint: "'images' を付けられるのは bullets と statement シーンだけ。このシーンから消すか、bullets / statement シーンに分ける",
+          };
+        }
         return {
           level: "error",
           line,
@@ -321,6 +330,17 @@ export function loadVideo(dir: string): LoadedVideo {
     return { video: parsed.data, errors: findings.map(formatFindingAsError), findings, lineAt };
   }
   return { video: parsed.data, errors: [], findings: [], lineAt };
+}
+
+export function requireValidVideo(dir: string): { video: Video; lineAt?: LineLocator } {
+  const { video, errors, findings, lineAt } = loadVideo(dir);
+  if (findings.length > 0) {
+    throw new Error(`video.yaml に誤りがある:\n${formatFindings(findings)}`);
+  }
+  if (!video) {
+    throw new Error(errors.length ? errors.join("\n") : `video.yaml が無い: ${dir}`);
+  }
+  return { video, lineAt };
 }
 
 // zod の path を、scene の id を含む読みやすい場所にする

@@ -10,6 +10,15 @@ export type Finding = {
   hint: string;
 };
 
+export function formatFinding(f: Finding): string {
+  const line = f.line ? `${f.line}行目: ` : "";
+  return `${f.level} [${f.scene ?? "-"}] ${line}${f.message}\n  直し方: ${f.hint}`;
+}
+
+export function formatFindings(findings: Finding[]): string {
+  return findings.map(formatFinding).join("\n");
+}
+
 export type LineLocator = (path: PropertyKey[], preferKey?: boolean) => number | undefined;
 
 const len = (s: string) => [...s.replace(/\{([^|{}]+)\|[^{}]+\}/g, "$1").replace(/\*\*|`/g, "")].length;

@@ -5,13 +5,13 @@ import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { Video } from "./schema";
-import type { Finding } from "./lint";
+import type { Finding, LineLocator } from "./lint";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const KIT = path.join(ROOT, "remotion", "kit.tsx");
 const GENERATED = path.join(ROOT, "node_modules", ".explainer");
 
-function workDir(dir: string) {
+export function workDir(dir: string) {
   const d = path.join(GENERATED, crypto.createHash("sha1").update(path.resolve(dir)).digest("hex").slice(0, 12));
   fs.mkdirSync(d, { recursive: true });
   return d;
@@ -33,28 +33,53 @@ export function writeRegistry(dir: string, video: Video | undefined): string {
   return out;
 }
 
+function lineNumberAt(src: string, index: number): number {
+  let line = 1;
+  for (let i = 0; i < index && i < src.length; i++) if (src[i] === "\n") line++;
+  return line;
+}
+
 // 一枚絵の TSX の約束。見た目はテーマに任せるので、色と書体を直書きしない
-export function lintSceneSources(dir: string, video: Video | undefined): Finding[] {
+export function lintSceneSources(dir: string, video: Video | undefined, lineAt?: LineLocator): Finding[] {
   const out: Finding[] = [];
-  for (const s of video?.scenes ?? []) {
-    if (s.type !== "custom") continue;
+  (video?.scenes ?? []).forEach((s, si) => {
+    if (s.type !== "custom") return;
     const file = path.join(dir, s.file);
     if (!fs.existsSync(file)) {
-      out.push({ level: "error", scene: s.id, message: `${s.file} が無い` });
-      continue;
+      out.push({
+        level: "error",
+        line: lineAt?.(["scenes", si, "file"]),
+        scene: s.id,
+        message: `${s.file} が無い`,
+        hint: `${file} を作るか、file のパスを直す`,
+      });
+      return;
     }
     const src = fs.readFileSync(file, "utf8");
-    const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-    const err = (m: string) => out.push({ level: "error", scene: s.id, message: `${s.file}: ${m}` });
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/\/\/.*$/gm, "");
+    const err = (index: number | undefined, m: string, hint: string) =>
+      out.push({
+        level: "error",
+        line: index !== undefined ? lineNumberAt(src, index) : 1,
+        scene: s.id,
+        message: `${s.file}: ${m}`,
+        hint,
+      });
     for (const m of code.matchAll(/from\s+["']([^"']+)["']/g)) {
-      if (m[1] !== "explainer" && m[1] !== "react") err(`import できるのは "explainer" と "react" だけ ("${m[1]}")`);
+      if (m[1] !== "explainer" && m[1] !== "react") {
+        err(m.index, `import できるのは "explainer" と "react" だけ ("${m[1]}")`, '"explainer" と "react" 以外の import を外す');
+      }
     }
-    if (/(?<![&\w])#[0-9a-fA-F]{3,8}\b/.test(code)) err("色コードを直書きしている。色は role か useColors() から取る");
-    if (/\b(rgba?|hsla?)\s*\(/.test(code)) err("rgb()・hsl() で色を直書きしている。色は role か useColors() から取る");
-    if (/\b(?:fill|stroke|color)\s*[=:]\s*["'](?!none["'])[a-z]+["']/.test(code)) err("色名を直書きしている。色は role か useColors() から取る");
-    if (/font-?family/i.test(code)) err("書体を直書きしている。書体はテーマに任せる");
-    if (!/export\s+default/.test(code)) err("export default で部品を書き出す");
-  }
+    const hex = code.match(/(?<![&\w])#[0-9a-fA-F]{3,8}\b/);
+    if (hex) err(hex.index, "色コードを直書きしている", "色は role か useColors() から取る");
+    const fn = code.match(/\b(rgba?|hsla?)\s*\(/);
+    if (fn) err(fn.index, "rgb()・hsl() で色を直書きしている", "色は role か useColors() から取る");
+    const named = code.match(/\b(?:fill|stroke|color)\s*[=:]\s*["'](?!none["'])[a-z]+["']/);
+    if (named) err(named.index, "色名を直書きしている", "色は role か useColors() から取る");
+    const ff = code.match(/font-?family/i);
+    if (ff) err(ff.index, "書体を直書きしている", "font-family の指定を消してテーマに任せる");
+    if (!/export\s+default/.test(code)) err(0, "export default で部品を書き出す", "コンポーネントを export default で公開する");
+  });
   return out;
 }
 
@@ -98,15 +123,33 @@ export function typecheckScenes(dir: string, video: Video | undefined): Finding[
     const m = line.match(/^(.*?)\((\d+),(\d+)\): error (TS\d+: .*)$/);
     if (!m) continue;
     const file = path.resolve(m[1]);
+    const lineNo = Number(m[2]);
     // 道具の側の誤りは素材の誤りとしては出さない (道具を直す)
     if (!file.startsWith(abs + path.sep)) {
-      findings.push({ level: "error", message: `道具の型の誤り: ${path.relative(ROOT, file)}:${m[2]} ${m[4]}` });
+      findings.push({
+        level: "error",
+        line: lineNo,
+        message: `道具の型の誤り: ${path.relative(ROOT, file)}:${m[2]} ${m[4]}`,
+        hint: "道具側の TypeScript 型定義を修正する",
+      });
       continue;
     }
     const rel = path.relative(abs, file);
     const scene = video?.scenes.find((s) => s.type === "custom" && s.file === rel)?.id;
-    findings.push({ level: "error", scene, message: `${rel}:${m[2]}:${m[3]} ${m[4]}` });
+    findings.push({
+      level: "error",
+      line: lineNo,
+      scene,
+      message: `${rel}:${m[2]}:${m[3]} ${m[4]}`,
+      hint: `${rel} の ${m[2]} 行目の型エラーを直す`,
+    });
   }
-  if (findings.length === 0) findings.push({ level: "error", message: `型検査が失敗した:\n${r.stdout}${r.stderr}` });
+  if (findings.length === 0) {
+    findings.push({
+      level: "error",
+      message: `型検査が失敗した:\n${r.stdout}${r.stderr}`,
+      hint: "scenes/*.tsx の構文・型を確かめる",
+    });
+  }
   return findings;
 }

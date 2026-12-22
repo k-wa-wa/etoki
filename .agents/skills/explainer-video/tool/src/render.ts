@@ -4,10 +4,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
-import { loadManifest, loadVideo, paths } from "./project";
+import { loadManifest, paths, requireValidVideo } from "./project";
 import { buildTimeline, captionCues, voiceOf, FPS, type Timeline } from "./timeline";
-import { lint } from "./lint";
-import { KIT, lintSceneSources, typecheckScenes, writeRegistry } from "./scenes";
+import { formatFindings, lint } from "./lint";
+import { KIT, lintSceneSources, typecheckScenes, workDir, writeRegistry } from "./scenes";
+import { collectImageInfo } from "./images";
 import type { ThemeName, Video } from "./schema";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,21 +18,40 @@ function browserExecutable() {
   return process.env.EXPLAINER_CHROME || null;
 }
 
-async function prepare(dir: string) {
-  // Remotion は Chrome を「今いる場所に近い node_modules/.remotion」に落とす。素材の場所を汚さないよう、道具の場所に移る
+// 書き出し用の公開ディレクトリを作り、audio/ と images/ だけを写す (out/ や stills/ は含めない)
+function preparePublicDir(dir: string): string {
+  const pub = path.join(workDir(dir), "public");
+  fs.rmSync(pub, { recursive: true, force: true });
+  fs.mkdirSync(pub, { recursive: true });
+  for (const sub of ["audio", "images"]) {
+    const src = path.join(dir, sub);
+    if (fs.existsSync(src)) {
+      fs.cpSync(src, path.join(pub, sub), { recursive: true });
+    }
+  }
+  return pub;
+}
+
+async function loadForRender(dir: string) {
   dir = path.resolve(dir);
-  process.chdir(ROOT);
-  const { video, errors } = loadVideo(dir);
-  if (!video) throw new Error(errors.length ? errors.join("\n") : `video.yaml が無い: ${dir}`);
-  if (errors.length) throw new Error(`video.yaml に誤りがある:\n${errors.join("\n")}`);
+  const { video, lineAt } = requireValidVideo(dir);
   const timeline = buildTimeline(video, loadManifest(dir), voiceOf(video));
+  const imgs = collectImageInfo(dir, video, lineAt);
+  const p = paths(dir);
+  return { dir, video, timeline, imageInfo: imgs.info, imageFindings: imgs.findings, lineAt, p };
+}
+
+async function bundleForRender(dir: string, video: Video) {
+  // Remotion は Chrome を「今いる場所に近い node_modules/.remotion」に落とす。素材の場所を汚さないよう、道具の場所に移る
+  process.chdir(ROOT);
   const p = paths(dir);
   fs.mkdirSync(p.audio, { recursive: true });
+  const publicDir = preparePublicDir(dir);
   // 素材の一枚絵 (scenes/*.tsx) を "explainer-scenes" として差し込み、"explainer" を部品集に向ける
   const registry = writeRegistry(dir, video);
-  const serveUrl = await bundle({
+  return bundle({
     entryPoint: ENTRY,
-    publicDir: p.audio,
+    publicDir,
     onProgress: () => {},
     webpackOverride: (config) => ({
       ...config,
@@ -42,7 +62,6 @@ async function prepare(dir: string) {
       },
     }),
   });
-  return { video, timeline, serveUrl, p };
 }
 
 async function composition(serveUrl: string, inputProps: Record<string, unknown>) {
@@ -51,12 +70,14 @@ async function composition(serveUrl: string, inputProps: Record<string, unknown>
 
 // 各ビートの終わり近くの絵を PNG にする。エージェントが自分で見直すのに使う
 export async function stills(dir: string, opts: { themes?: ThemeName[]; scene?: string; scale?: number; at?: "end" | "mid" }) {
-  dir = path.resolve(dir); // prepare が作業場所を移すので、先に絶対パスにする
-  const { video, timeline, serveUrl, p } = await prepare(dir);
+  const { dir: absDir, video, timeline, imageInfo, imageFindings, p } = await loadForRender(dir);
+  const imgErrors = imageFindings.filter((f) => f.level === "error");
+  if (imgErrors.length) throw new Error(`画像に誤りがある:\n${formatFindings(imgErrors)}`);
+  const serveUrl = await bundleForRender(absDir, video);
   const themes = opts.themes ?? [video.theme];
   const files: string[] = [];
   for (const theme of themes) {
-    const inputProps = { video, timeline, assets: { mode: "static" }, theme };
+    const inputProps = { video, timeline, imageInfo, assets: { mode: "static" }, theme };
     const comp = await composition(serveUrl, inputProps);
     for (const b of timeline.beats) {
       if (opts.scene && b.scene !== opts.scene) continue;
@@ -87,14 +108,19 @@ export function srt(timeline: Timeline): string {
 }
 
 export async function render(dir: string, opts: { allowMissingAudio?: boolean; theme?: ThemeName } = {}) {
-  dir = path.resolve(dir); // prepare が作業場所を移すので、先に絶対パスにする
-  const { video, timeline, serveUrl, p } = await prepare(dir);
-  const blocking = [...lint(video), ...lintSceneSources(dir, video), ...typecheckScenes(dir, video)].filter((f) => f.level === "error");
-  if (blocking.length) throw new Error(`check の error を直してから書き出す:\n${blocking.map((f) => `  [${f.scene}] ${f.message}`).join("\n")}`);
+  const { dir: absDir, video, timeline, imageInfo, imageFindings, lineAt, p } = await loadForRender(dir);
+  const blocking = [
+    ...imageFindings,
+    ...lint(video, lineAt),
+    ...lintSceneSources(absDir, video, lineAt),
+    ...typecheckScenes(absDir, video),
+  ].filter((f) => f.level === "error");
+  if (blocking.length) throw new Error(`check の error を直してから書き出す:\n${formatFindings(blocking)}`);
   if (timeline.missingAudio.length && !opts.allowMissingAudio) {
     throw new Error(`音声が無い・古いビートがある (${timeline.missingAudio.join(", ")})。先に tts を実行する`);
   }
-  const inputProps = { video, timeline, assets: { mode: "static" }, theme: opts.theme };
+  const serveUrl = await bundleForRender(absDir, video);
+  const inputProps = { video, timeline, imageInfo, assets: { mode: "static" }, theme: opts.theme };
   const comp = await composition(serveUrl, inputProps);
   fs.mkdirSync(p.out, { recursive: true });
   const name = path.basename(p.dir);

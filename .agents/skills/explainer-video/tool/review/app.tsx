@@ -8,12 +8,15 @@ import { FPS, HEIGHT, WIDTH, locate, type Timeline } from "../src/timeline";
 import type { Video } from "../src/schema";
 import type { Comment, Request, Target } from "../src/comments";
 import type { Finding } from "../src/lint";
+import type { ImageMeta } from "../src/images";
 
 type ApiState = {
   dir: string;
   name: string;
   video?: Video;
   timeline?: Timeline;
+  imageInfo?: Record<string, ImageMeta>;
+  assetVersions?: Record<string, number>;
   errors: string[];
   findings: Finding[];
   outline?: string;
@@ -111,6 +114,12 @@ const App: React.FC = () => {
   useEffect(() => {
     reload();
     const es = new EventSource("/events");
+    let serverVersion: string | undefined;
+    es.addEventListener("hello", (ev) => {
+      const next = JSON.parse((ev as MessageEvent).data).version as string;
+      if (serverVersion && serverVersion !== next) location.reload();
+      serverVersion = next;
+    });
     es.addEventListener("change", (ev) => {
       const what = JSON.parse((ev as MessageEvent).data).what as string;
       if (what === "app") location.reload();
@@ -224,7 +233,12 @@ const App: React.FC = () => {
                 <Player
                   ref={player}
                   component={ExplainerVideo}
-                  inputProps={{ video, timeline, assets: { mode: "url", base: "/files/" } }}
+                  inputProps={{
+                    video,
+                    timeline,
+                    imageInfo: state.imageInfo,
+                    assets: { mode: "url", base: "/files/", versions: state.assetVersions },
+                  }}
                   durationInFrames={timeline.frames}
                   fps={FPS}
                   compositionWidth={WIDTH}
@@ -416,7 +430,8 @@ const Findings: React.FC<{ findings: Finding[] }> = ({ findings }) => {
       </summary>
       {findings.map((f, i) => (
         <div key={i} className={`finding ${f.level}`}>
-          <span className="mono">{f.scene ?? "-"}</span> {f.message}
+          <span className="mono">{f.scene ?? "-"}{f.line ? `:${f.line}` : ""}</span> {f.message}
+          {f.hint && <div className="meta">直し方: {f.hint}</div>}
         </div>
       ))}
     </details>

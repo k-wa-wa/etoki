@@ -3,8 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { loadVideo, loadManifest, paths, writeAtomic } from "./project";
-import { audioMatches, sceneBeats, voiceOf, type AudioManifest } from "./timeline";
+import { loadManifest, paths, requireValidVideo, writeAtomic } from "./project";
+import { audioMatches, sceneBeats, speechText, voiceOf, type AudioManifest } from "./timeline";
+export { speechText };
 
 export const ENGINE_VERSION = process.env.EXPLAINER_ENGINE_VERSION ?? "1.3.0";
 export const ENGINE_URL = process.env.EXPLAINER_ENGINE_URL ?? "http://127.0.0.1:10101";
@@ -112,13 +113,6 @@ async function defaultSpeaker(): Promise<number> {
   return first.id;
 }
 
-// {表記|よみ} をよみにし、強調の記号を外す
-export function speechText(text: string) {
-  return text
-    .replace(/\{[^|{}]+\|([^{}]+)\}/g, "$1")
-    .replace(/\*\*|`/g, "");
-}
-
 function wavDuration(buf: Buffer): number {
   if (buf.toString("ascii", 0, 4) !== "RIFF") throw new Error("WAV ではない応答が返った");
   let off = 12;
@@ -152,8 +146,7 @@ async function synth(text: string, speaker: number, speed: number): Promise<Buff
 
 // 原稿が変わったビートだけ作り直す。使わなくなった音声は消す
 export async function synthesizeProject(dir: string, opts: { force?: boolean } = {}) {
-  const { video, errors } = loadVideo(dir);
-  if (!video || errors.length) throw new Error(`video.yaml に誤りがある:\n${errors.join("\n")}`);
+  const { video } = requireValidVideo(dir);
   await ensureEngine();
   const p = paths(dir);
   const manifest: AudioManifest = loadManifest(dir);
@@ -168,12 +161,13 @@ export async function synthesizeProject(dir: string, opts: { force?: boolean } =
       if (!say) continue;
       const key = `${scene.id}.${i}`;
       keep.add(key);
-      if (!opts.force && audioMatches(manifest[key], say, voice) && fs.existsSync(path.join(p.dir, manifest[key].file))) continue;
-      const wav = await synth(speechText(say), speaker, voice.speed);
+      if (!opts.force && audioMatches(manifest[key], say, voice, video.readings) && fs.existsSync(path.join(p.dir, manifest[key].file))) continue;
+      const speech = speechText(say, video.readings);
+      const wav = await synth(speech, speaker, voice.speed);
       const file = `audio/${key}.wav`;
       fs.mkdirSync(p.audio, { recursive: true });
       fs.writeFileSync(path.join(p.dir, file), wav);
-      manifest[key] = { file, duration: wavDuration(wav), text: say, speaker, speed: voice.speed };
+      manifest[key] = { file, duration: wavDuration(wav), text: say, speech, speaker, speed: voice.speed };
       made++;
       console.error(`  ${key} ${manifest[key].duration.toFixed(1)}秒`);
       writeAtomic(p.manifest, JSON.stringify(manifest, null, 2) + "\n");

@@ -39,6 +39,14 @@ export type GroupProps = { x: number; y: number; w: number; h: number; label: st
 export type TokenProps = { x: number; y: number; label?: string; opacity: number; color: string; scale: number };
 export type NoteProps = { x: number; y: number; anchorX: number; anchorY: number; text: string; appear: number };
 export type ChromeProps = { video: Video; sceneIndex: number; sceneCount: number; sceneId: string };
+export type ImageFrameProps = {
+  caption?: string;
+  active?: boolean;
+  width: number;
+  height: number;
+  maxWidth: number;
+  children: React.ReactNode;
+};
 
 export type Theme = {
   name: ThemeName;
@@ -62,9 +70,10 @@ export type Theme = {
   enter: (p: number) => React.CSSProperties;
   Title: React.FC<{ title: string; subtitle?: string; video: Video }>;
   Section: React.FC<{ title: string; kicker?: string; number: number }>;
-  Statement: React.FC<{ text: string; note?: string }>;
+  Statement: React.FC<{ text: string; note?: string; compact?: boolean; children?: React.ReactNode }>;
   Heading: React.FC<{ text: string; appear: number; number: number }>;
   BulletMark: React.FC<{ index: number; active: boolean; appear: number }>;
+  ImageFrame: React.FC<ImageFrameProps>;
   Caption: React.FC<{ text: string; opacity: number }>;
   Node: React.FC<NodeProps>;
   Edge: React.FC<EdgeProps>;

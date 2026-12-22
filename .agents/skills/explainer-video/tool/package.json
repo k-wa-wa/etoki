@@ -5,7 +5,8 @@
   "description": "IT 解説動画を YAML から作り、Web でレビューして mp4 に書き出す道具",
   "bin": { "explainer": "bin/explainer" },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.542",

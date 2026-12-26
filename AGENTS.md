@@ -24,5 +24,6 @@ npx tsc --noEmit                                   # 型検査
 ```
 
 - 見た目を変えるときは `tool/remotion/themes/` のテーマを直す。1 本の動画のために、その場限りの見た目を足さない。
+- レビュー画面などの UI を変える前は仕様・案を、実装後は実際に動く画面を、`~/ghq/github.com/k-wa-wa/nuage-workspace/.agents/skills/design-review/SKILL.md` に従ってレビューする。
 - 道具の振る舞いを変えたら、`SKILL.md`・`diagram.md`・`reference.md` の説明を合わせて直す。
 - 見本 (`examples/dns-resolution`) が書き出せることを確かめる。音声・動画・静止画・コメントは生成物なので、コミットしない。
